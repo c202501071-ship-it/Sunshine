@@ -23,6 +23,7 @@ constexpr float kStepSeconds = 1.0f / 60.0f;
 constexpr float kLensHalfWidth = 0.9f;
 constexpr float kLensHalfHeight = 0.16f;
 constexpr float kLensMotorSpeed = 0.5f;
+constexpr int kLensCount = 2;
 constexpr int kPlantCount = 2;
 constexpr int kPestCount = 2;
 constexpr float kHealthyPlantX = 4.0f;
@@ -55,6 +56,13 @@ struct BeamPath {
     bool hasReflectedSegment;
     const b2Body* incomingHitBody;
     const b2Body* reflectedHitBody;
+};
+
+struct Lens {
+    b2Body* body = nullptr;
+    b2Fixture* fixture = nullptr;
+    b2MouseJoint* dragJoint = nullptr;
+    b2RevoluteJoint* pedestalJoint = nullptr;
 };
 
 struct Plant {
@@ -152,7 +160,7 @@ private:
 };
 
 BeamPath traceBeam(const b2World& world, const b2Vec2& pedestalTarget,
-                   const b2Fixture* lensFixture) {
+                   const Lens* lenses, int lensCount) {
     // Keep the sunlight source fixed at the screen's top-left and aim it at the pedestal.
     const b2Vec2 start(0.0f, kWindowHeight / kPixelsPerMeter);
     BeamRayCastCallback callback;
@@ -160,7 +168,14 @@ BeamPath traceBeam(const b2World& world, const b2Vec2& pedestalTarget,
     const b2Vec2 incomingEnd = callback.hasHit() ? callback.hitPoint() : pedestalTarget;
     BeamPath path{{start, incomingEnd}, {}, false, callback.hitBody(), nullptr};
 
-    if (callback.hitFixture() != lensFixture) {
+    const b2Fixture* reflectingLens = nullptr;
+    for (int i = 0; i < lensCount; ++i) {
+        if (callback.hitFixture() == lenses[i].fixture) {
+            reflectingLens = lenses[i].fixture;
+            break;
+        }
+    }
+    if (!reflectingLens) {
         return path;
     }
 
@@ -173,7 +188,7 @@ BeamPath traceBeam(const b2World& world, const b2Vec2& pedestalTarget,
     reflectedDirection.Normalize();
 
     const b2Vec2 reflectedEnd = callback.hitPoint() + 30.0f * reflectedDirection;
-    BeamRayCastCallback reflectedCallback(lensFixture);
+    BeamRayCastCallback reflectedCallback(reflectingLens);
     world.RayCast(&reflectedCallback, callback.hitPoint(), reflectedEnd);
     path.reflected = {callback.hitPoint(),
                       reflectedCallback.hasHit() ? reflectedCallback.hitPoint() : reflectedEnd};
@@ -413,12 +428,7 @@ int main() {
         pedestalStemFixtureDef.filter.groupIndex = -1;
         pedestalStem->CreateFixture(&pedestalStemFixtureDef);
 
-        // The lens stays dynamic so gravity, contact, and its joints are handled by Box2D.
-        b2BodyDef lensDef;
-        lensDef.type = b2_dynamicBody;
-        lensDef.position.Set(5.0f, 3.0f);
-        lensDef.angularDamping = 1.5f;
-        b2Body* lens = world.CreateBody(&lensDef);
+        // Each lens has independent Box2D joints so either one can be selected and moved.
         b2PolygonShape lensShape;
         lensShape.SetAsBox(kLensHalfWidth, kLensHalfHeight);
         b2FixtureDef lensFixtureDef;
@@ -426,20 +436,29 @@ int main() {
         lensFixtureDef.density = 1.0f;
         lensFixtureDef.friction = 0.5f;
         lensFixtureDef.filter.groupIndex = -1;
-        b2Fixture* lensFixture = lens->CreateFixture(&lensFixtureDef);
+        const b2Vec2 lensStarts[kLensCount] = {b2Vec2(5.0f, 3.0f), b2Vec2(8.0f, 4.0f)};
+        Lens lenses[kLensCount]{};
+        for (int i = 0; i < kLensCount; ++i) {
+            b2BodyDef lensDef;
+            lensDef.type = b2_dynamicBody;
+            lensDef.position = lensStarts[i];
+            lensDef.angularDamping = 1.5f;
+            lenses[i].body = world.CreateBody(&lensDef);
+            lenses[i].fixture = lenses[i].body->CreateFixture(&lensFixtureDef);
+        }
 
         b2BodyDef jointAnchorDef;
         b2Body* jointAnchor = world.CreateBody(&jointAnchorDef);
-        b2RevoluteJoint* lensJoint = nullptr;
-        b2MouseJoint* dragJoint = nullptr;
+        Lens* selectedLens = nullptr;
+        Lens* draggedLens = nullptr;
 
         // The stem anchors the lens at its tip; with no joint limits it can rotate continuously.
-        auto attachLensToPedestal = [&] {
+        auto attachLensToPedestal = [&](Lens& lens) {
             b2RevoluteJointDef jointDef;
-            jointDef.Initialize(pedestalStem, lens, pedestalAnchor);
+            jointDef.Initialize(pedestalStem, lens.body, pedestalAnchor);
             jointDef.enableMotor = true;
             jointDef.maxMotorTorque = 20.0f;
-            lensJoint = static_cast<b2RevoluteJoint*>(world.CreateJoint(&jointDef));
+            lens.pedestalJoint = static_cast<b2RevoluteJoint*>(world.CreateJoint(&jointDef));
         };
 
         // Plant sensors track pest contacts; the routed beam is clipped to their visible bounds.
@@ -512,48 +531,71 @@ int main() {
             const b2Vec2 cursor = screenToWorld(mouseX, mouseY);
             const bool mouseDown = window.isMouseButtonPressed(GLFW_MOUSE_BUTTON_LEFT);
 
-            // A mouse joint lets the player carry the lens without bypassing Box2D physics.
-            if (mouseDown && !mouseWasDown && lensFixture->TestPoint(cursor)) {
-                if (lensJoint) {
-                    world.DestroyJoint(lensJoint);
-                    lensJoint = nullptr;
-                }
+            // A mouse joint selects either lens without bypassing Box2D physics.
+            if (mouseDown && !mouseWasDown) {
+                for (Lens& lens : lenses) {
+                    if (!lens.fixture->TestPoint(cursor)) {
+                        continue;
+                    }
 
-                b2MouseJointDef dragDef;
-                dragDef.bodyA = jointAnchor;
-                dragDef.bodyB = lens;
-                dragDef.target = cursor;
-                dragDef.maxForce = 1000.0f * lens->GetMass();
-                b2LinearStiffness(dragDef.stiffness, dragDef.damping, 5.0f, 0.7f,
-                                  dragDef.bodyA, dragDef.bodyB);
-                dragJoint = static_cast<b2MouseJoint*>(world.CreateJoint(&dragDef));
+                    selectedLens = &lens;
+                    if (lens.pedestalJoint) {
+                        world.DestroyJoint(lens.pedestalJoint);
+                        lens.pedestalJoint = nullptr;
+                    }
+
+                    b2MouseJointDef dragDef;
+                    dragDef.bodyA = jointAnchor;
+                    dragDef.bodyB = lens.body;
+                    dragDef.target = cursor;
+                    dragDef.maxForce = 1000.0f * lens.body->GetMass();
+                    b2LinearStiffness(dragDef.stiffness, dragDef.damping, 5.0f, 0.7f,
+                                      dragDef.bodyA, dragDef.bodyB);
+                    lens.dragJoint = static_cast<b2MouseJoint*>(world.CreateJoint(&dragDef));
+                    draggedLens = &lens;
+                    break;
+                }
             }
 
-            if (mouseDown && dragJoint) {
-                dragJoint->SetTarget(cursor);
-            } else if (!mouseDown && mouseWasDown && dragJoint) {
-                world.DestroyJoint(dragJoint);
-                dragJoint = nullptr;
+            if (mouseDown && draggedLens && draggedLens->dragJoint) {
+                draggedLens->dragJoint->SetTarget(cursor);
+            } else if (!mouseDown && mouseWasDown && draggedLens && draggedLens->dragJoint) {
+                Lens* releasedLens = draggedLens;
+                world.DestroyJoint(releasedLens->dragJoint);
+                releasedLens->dragJoint = nullptr;
+                draggedLens = nullptr;
 
-                // Releasing close to the stand places the lens on its physics-driven pivot.
-                if ((lens->GetPosition() - pedestalAnchor).Length() < 1.0f) {
-                    const float angle = lens->GetAngle();
-                    lens->SetTransform(pedestalAnchor, angle);
-                    lens->SetLinearVelocity(b2Vec2_zero);
-                    lens->SetAngularVelocity(0.0f);
-                    attachLensToPedestal();
+                bool pedestalOccupied = false;
+                for (const Lens& lens : lenses) {
+                    pedestalOccupied = pedestalOccupied ||
+                                       (&lens != releasedLens && lens.pedestalJoint);
+                }
+
+                // Releasing near an empty stand fixes the lens at its rotating pivot.
+                if (!pedestalOccupied &&
+                    (releasedLens->body->GetPosition() - pedestalAnchor).Length() < 1.0f) {
+                    const float angle = releasedLens->body->GetAngle();
+                    releasedLens->body->SetTransform(pedestalAnchor, angle);
+                    releasedLens->body->SetLinearVelocity(b2Vec2_zero);
+                    releasedLens->body->SetAngularVelocity(0.0f);
+                    attachLensToPedestal(*releasedLens);
                 }
             }
             mouseWasDown = mouseDown;
 
-            if (lensJoint) {
+            for (Lens& lens : lenses) {
+                if (lens.pedestalJoint) {
+                    lens.pedestalJoint->SetMotorSpeed(0.0f);
+                }
+            }
+            if (selectedLens && selectedLens->pedestalJoint) {
                 const bool rotateLeft = window.isKeyPressed(GLFW_KEY_A) ||
                                         window.isKeyPressed(GLFW_KEY_LEFT);
                 const bool rotateRight = window.isKeyPressed(GLFW_KEY_D) ||
                                          window.isKeyPressed(GLFW_KEY_RIGHT);
                 const float direction = static_cast<float>(rotateLeft) -
                                         static_cast<float>(rotateRight);
-                lensJoint->SetMotorSpeed(direction * kLensMotorSpeed);
+                selectedLens->pedestalJoint->SetMotorSpeed(direction * kLensMotorSpeed);
             }
 
             for (Pest& pest : pests) {
@@ -584,7 +626,7 @@ int main() {
             }
 
             // Trace after stepping so reflection follows the lens's latest position and angle.
-            BeamPath beam = traceBeam(world, pedestalAnchor, lensFixture);
+            BeamPath beam = traceBeam(world, pedestalAnchor, lenses, kLensCount);
             bool plantInBeam[2] = {false, false};
             bool weedInBeam = false;
             if (clipBeamAtObstacles(beam.incoming, plants, weed, plantInBeam,
@@ -640,7 +682,7 @@ int main() {
                 }
             }
             std::string title =
-                    "SUNSHINE | Drag lens; A/D rotate; Space: sun/UV | L " +
+                    "SUNSHINE | Drag either lens; A/D rotate mounted lens; Space: sun/UV | L " +
                     std::to_string(static_cast<int>(plants[0].growth * 100.0f)) + "% R " +
                     std::to_string(static_cast<int>(plants[1].growth * 100.0f)) +
                     "% | Healthy " + std::to_string(healthyPlants) + "/2 | UV " +
@@ -677,8 +719,18 @@ int main() {
                     drawPest(pest);
                 }
             }
-            drawBody(lens, kLensHalfWidth, kLensHalfHeight,
-                     dragJoint ? 1.0f : 0.25f, dragJoint ? 0.75f : 0.8f, 0.95f);
+            // Highlight only the selected lens while it is being dragged or mounted.
+            for (Lens& lens : lenses) {
+                const bool lensControlled = &lens == selectedLens &&
+                                            (lens.dragJoint || lens.pedestalJoint);
+                if (lensControlled) {
+                    drawBody(lens.body, kLensHalfWidth + 0.12f, kLensHalfHeight + 0.11f,
+                             1.0f, 0.88f, 0.18f);
+                }
+                drawBody(lens.body, kLensHalfWidth, kLensHalfHeight,
+                         lensControlled ? 1.0f : 0.25f,
+                         lensControlled ? 0.75f : 0.8f, 0.95f);
+            }
             gfx::drawBox(pedestalAnchor.x * kPixelsPerMeter,
                          kWindowHeight - pedestalAnchor.y * kPixelsPerMeter,
                          8.0f, 8.0f, 0.0f, 1.0f, 0.82f, 0.25f);
