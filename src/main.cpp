@@ -22,7 +22,9 @@ constexpr float kPixelsPerMeter = 32.0f;
 constexpr float kStepSeconds = 1.0f / 60.0f;
 constexpr float kLensHalfWidth = 0.9f;
 constexpr float kLensHalfHeight = 0.16f;
-constexpr float kLensMotorSpeed = 2.5f;
+constexpr float kLensMotorSpeed = 0.5f;
+constexpr int kPlantCount = 2;
+constexpr int kPestCount = 2;
 constexpr float kHealthyPlantX = 4.0f;
 constexpr float kInfectedPlantX = 21.0f;
 constexpr float kPlantBaseY = 0.5f;
@@ -32,6 +34,15 @@ constexpr float kPlantGrowthSeconds = 12.0f;
 constexpr float kPlantCureSeconds = 6.0f;
 constexpr float kPlantHalfWidth = 0.75f;
 constexpr float kBeamHalfWidth = 0.05f;
+constexpr int kPlantMaxHealth = 3;
+constexpr float kPestSpeed = 2.0f;
+constexpr float kPestY = 0.68f;
+constexpr float kPestRadius = 0.18f;
+constexpr float kPestMinX = 0.8f;
+constexpr float kPestMaxX = 24.2f;
+constexpr float kWeedX = 16.75f;
+constexpr float kWeedHalfWidth = 0.25f;
+constexpr float kWeedStartingHeight = 0.45f;
 
 struct BeamSegment {
     b2Vec2 start;
@@ -42,6 +53,8 @@ struct BeamPath {
     BeamSegment incoming;
     BeamSegment reflected;
     bool hasReflectedSegment;
+    const b2Body* incomingHitBody;
+    const b2Body* reflectedHitBody;
 };
 
 struct Plant {
@@ -49,11 +62,60 @@ struct Plant {
     bool infected;
     float growth = 0.0f;
     float cure = 0.0f;
+    int health = kPlantMaxHealth;
+    b2Body* body = nullptr;
 
     float height() const {
         const float boundedGrowth = std::clamp(growth, 0.0f, 1.0f);
         return kPlantStartingHeight + boundedGrowth * (kPlantMaxHeight - kPlantStartingHeight);
     }
+};
+
+struct Weed {
+    float growthMeters = 0.0f;
+
+    float height() const {
+        return kWeedStartingHeight + growthMeters;
+    }
+};
+
+struct Pest {
+    b2Body* body = nullptr;
+    float direction = 1.0f;
+};
+
+class GardenContactListener final : public b2ContactListener {
+public:
+    GardenContactListener(Plant* plants, const Pest* pests)
+        : plants_(plants), pests_(pests) {}
+
+    void BeginContact(b2Contact* contact) override {
+        const b2Body* bodyA = contact->GetFixtureA()->GetBody();
+        const b2Body* bodyB = contact->GetFixtureB()->GetBody();
+
+        for (int i = 0; i < kPlantCount; ++i) {
+            const bool plantAndPest =
+                    (bodyA == plants_[i].body && isPest(bodyB)) ||
+                    (bodyB == plants_[i].body && isPest(bodyA));
+            if (plantAndPest && plants_[i].health > 0) {
+                --plants_[i].health;
+                return;
+            }
+        }
+    }
+
+private:
+    bool isPest(const b2Body* body) const {
+        for (int i = 0; i < kPestCount; ++i) {
+            if (body == pests_[i].body) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    Plant* plants_;
+    const Pest* pests_;
 };
 
 class BeamRayCastCallback final : public b2RayCastCallback {
@@ -63,7 +125,8 @@ public:
 
     float ReportFixture(b2Fixture* fixture, const b2Vec2& point, const b2Vec2& normal,
                         float fraction) override {
-        if (fixture == ignoredFixture_) {
+        // Sensor fixtures are clipped against plant bounds after the physics raycast.
+        if (fixture == ignoredFixture_ || fixture->IsSensor()) {
             return -1.0f;
         }
 
@@ -78,6 +141,7 @@ public:
     b2Vec2 hitPoint() const { return hitPoint_; }
     b2Vec2 hitNormal() const { return hitNormal_; }
     const b2Fixture* hitFixture() const { return hitFixture_; }
+    const b2Body* hitBody() const { return hitFixture_ ? hitFixture_->GetBody() : nullptr; }
 
 private:
     const b2Fixture* ignoredFixture_;
@@ -94,7 +158,7 @@ BeamPath traceBeam(const b2World& world, const b2Vec2& pedestalTarget,
     BeamRayCastCallback callback;
     world.RayCast(&callback, start, pedestalTarget);
     const b2Vec2 incomingEnd = callback.hasHit() ? callback.hitPoint() : pedestalTarget;
-    BeamPath path{{start, incomingEnd}, {}, false};
+    BeamPath path{{start, incomingEnd}, {}, false, callback.hitBody(), nullptr};
 
     if (callback.hitFixture() != lensFixture) {
         return path;
@@ -114,6 +178,7 @@ BeamPath traceBeam(const b2World& world, const b2Vec2& pedestalTarget,
     path.reflected = {callback.hitPoint(),
                       reflectedCallback.hasHit() ? reflectedCallback.hitPoint() : reflectedEnd};
     path.hasReflectedSegment = true;
+    path.reflectedHitBody = reflectedCallback.hitBody();
     return path;
 }
 
@@ -139,8 +204,32 @@ void drawBeamSegment(const BeamSegment& beam, float r, float g, float b) {
                  -std::atan2(delta.y, delta.x), r, g, b);
 }
 
-// Clip a beam at one plant's current bounds and report whether it touches the plant.
-bool clipBeamAtPlant(BeamSegment& beam, const Plant& plant) {
+void drawWeed(const Weed& weed) {
+    const float x = kWeedX * kPixelsPerMeter;
+    const float groundY = kWindowHeight - kPlantBaseY * kPixelsPerMeter;
+    const float height = weed.height() * kPixelsPerMeter;
+    gfx::drawBox(x, groundY - height * 0.5f, 4.0f, height, 0.0f,
+                 0.22f, 0.42f, 0.12f);
+    gfx::drawBox(x - 5.0f, groundY - height * 0.58f, 11.0f, 4.0f, 0.45f,
+                 0.18f, 0.55f, 0.12f);
+    gfx::drawBox(x + 5.0f, groundY - height * 0.78f, 11.0f, 4.0f, -0.45f,
+                 0.18f, 0.55f, 0.12f);
+}
+
+void drawPest(const Pest& pest) {
+    if (!pest.body) {
+        return;
+    }
+    const b2Vec2 position = pest.body->GetPosition();
+    const float x = position.x * kPixelsPerMeter;
+    const float y = kWindowHeight - position.y * kPixelsPerMeter;
+    drawBody(pest.body, kPestRadius, kPestRadius, 0.72f, 0.16f, 0.12f);
+    gfx::drawBox(x, y - 5.0f, 18.0f, 4.0f, 0.0f, 0.22f, 0.12f, 0.10f);
+}
+
+// Find the first point where a beam enters an axis-aligned obstacle.
+bool beamEntryFraction(const BeamSegment& beam, float minX, float maxX,
+                       float minY, float maxY, float& entryFraction) {
     const b2Vec2 delta = beam.end - beam.start;
     float entry = 0.0f;
     float exit = 1.0f;
@@ -161,48 +250,74 @@ bool clipBeamAtPlant(BeamSegment& beam, const Plant& plant) {
         return entry <= exit;
     };
 
-    if (!clipAxis(beam.start.x, delta.x, plant.x - kPlantHalfWidth - kBeamHalfWidth,
-                  plant.x + kPlantHalfWidth + kBeamHalfWidth) ||
-        !clipAxis(beam.start.y, delta.y, kPlantBaseY - kBeamHalfWidth,
-                  kPlantBaseY + plant.height() + 0.2f + kBeamHalfWidth)) {
+    if (!clipAxis(beam.start.x, delta.x, minX, maxX) ||
+        !clipAxis(beam.start.y, delta.y, minY, maxY) || exit < 0.0f || entry > 1.0f) {
         return false;
     }
 
-    beam.end = beam.start + entry * delta;
+    entryFraction = entry;
     return true;
 }
 
-// Clip each segment at its first plant so beams cannot pass through a plant behind it.
-void clipBeamAtPlants(BeamSegment& beam, const Plant* plants, bool* plantInBeam, int plantCount) {
+// Plants and the single weed block light at whichever obstacle it reaches first.
+bool clipBeamAtObstacles(BeamSegment& beam, const Plant* plants, const Weed& weed,
+                         bool* plantInBeam, bool& weedInBeam, int plantCount) {
     const BeamSegment originalBeam = beam;
     const b2Vec2 direction = originalBeam.end - originalBeam.start;
-    const float directionLengthSquared = direction.LengthSquared();
     float closestFraction = 2.0f;
     int closestPlant = -1;
+    bool closestIsWeed = false;
 
     for (int i = 0; i < plantCount; ++i) {
-        BeamSegment candidate = originalBeam;
-        if (!clipBeamAtPlant(candidate, plants[i])) {
+        if (plants[i].health == 0) {
             continue;
         }
 
-        const float fraction = directionLengthSquared > 0.0f
-                                       ? b2Dot(candidate.end - originalBeam.start, direction) /
-                                                 directionLengthSquared
-                                       : 0.0f;
+        float fraction = 0.0f;
+        if (!beamEntryFraction(originalBeam,
+                               plants[i].x - kPlantHalfWidth - kBeamHalfWidth,
+                               plants[i].x + kPlantHalfWidth + kBeamHalfWidth,
+                               kPlantBaseY - kBeamHalfWidth,
+                               kPlantBaseY + plants[i].height() + 0.2f + kBeamHalfWidth,
+                               fraction)) {
+            continue;
+        }
         if (fraction < closestFraction) {
             closestFraction = fraction;
             closestPlant = i;
+            closestIsWeed = false;
         }
     }
 
-    if (closestPlant >= 0) {
-        beam.end = originalBeam.start + closestFraction * direction;
-        plantInBeam[closestPlant] = true;
+    float weedFraction = 0.0f;
+    if (beamEntryFraction(originalBeam,
+                          kWeedX - kWeedHalfWidth - kBeamHalfWidth,
+                          kWeedX + kWeedHalfWidth + kBeamHalfWidth,
+                          kPlantBaseY - kBeamHalfWidth,
+                          kPlantBaseY + weed.height() + kBeamHalfWidth,
+                          weedFraction) && weedFraction < closestFraction) {
+        closestFraction = weedFraction;
+        closestPlant = -1;
+        closestIsWeed = true;
     }
+
+    if (closestPlant >= 0 || closestIsWeed) {
+        beam.end = originalBeam.start + closestFraction * direction;
+        if (closestIsWeed) {
+            weedInBeam = true;
+        } else {
+            plantInBeam[closestPlant] = true;
+        }
+        return true;
+    }
+
+    return false;
 }
 
 void drawPlant(const Plant& plant) {
+    if (plant.health == 0) {
+        return;
+    }
     // Keep the stem and leaves healthy-colored while the infected bulb cures from purple to yellow.
     constexpr float kBrownRed = 0.42f;
     constexpr float kBrownGreen = 0.24f;
@@ -227,6 +342,22 @@ void drawPlant(const Plant& plant) {
     const float leafWidth = (18.0f + 18.0f * plant.growth);
     const float stemHeight = std::max(height - 10.0f, 3.0f);
     const float bulbY = baseY - height + 9.0f;
+
+    // Show each remaining health point as a green segment above the plant.
+    constexpr float kHealthSegmentWidth = 8.0f;
+    constexpr float kHealthSegmentGap = 2.0f;
+    const float healthBarWidth = kPlantMaxHealth * kHealthSegmentWidth +
+                                 (kPlantMaxHealth - 1) * kHealthSegmentGap;
+    const float healthBarY = baseY - height - 12.0f;
+    for (int i = 0; i < kPlantMaxHealth; ++i) {
+        const float segmentX = x - healthBarWidth * 0.5f + kHealthSegmentWidth * 0.5f +
+                               i * (kHealthSegmentWidth + kHealthSegmentGap);
+        const bool hasHealth = i < plant.health;
+        gfx::drawBox(segmentX, healthBarY, kHealthSegmentWidth, 5.0f, 0.0f,
+                     hasHealth ? 0.20f : 0.25f,
+                     hasHealth ? 0.78f : 0.25f,
+                     hasHealth ? 0.24f : 0.25f);
+    }
 
     gfx::drawBox(x, baseY - stemHeight * 0.5f, 8.0f, stemHeight, 0.0f,
                  kBrownRed, kBrownGreen, kBrownBlue);
@@ -311,17 +442,55 @@ int main() {
             lensJoint = static_cast<b2RevoluteJoint*>(world.CreateJoint(&jointDef));
         };
 
+        // Plant sensors track pest contacts; the routed beam is clipped to their visible bounds.
+        Plant plants[kPlantCount] = {
+                {kHealthyPlantX, false, 0.0f, 1.0f},
+                {kInfectedPlantX, true, 0.0f, 0.0f},
+        };
+        Weed weed;
+        const float plantCollisionHeight = kPlantMaxHeight + 0.2f;
+        for (Plant& plant : plants) {
+            b2BodyDef plantBodyDef;
+            plantBodyDef.type = b2_dynamicBody;
+            plantBodyDef.position.Set(plant.x, kPlantBaseY + plantCollisionHeight * 0.5f);
+            plantBodyDef.gravityScale = 0.0f;
+            plantBodyDef.fixedRotation = true;
+            plant.body = world.CreateBody(&plantBodyDef);
+
+            b2PolygonShape plantShape;
+            plantShape.SetAsBox(kPlantHalfWidth, plantCollisionHeight * 0.5f);
+            b2FixtureDef plantFixtureDef;
+            plantFixtureDef.shape = &plantShape;
+            plantFixtureDef.density = 1.0f;
+            plantFixtureDef.isSensor = true;
+            plant.body->CreateFixture(&plantFixtureDef);
+        }
+
+        // Kinematic pests patrol the garden without falling under gravity.
+        Pest pests[kPestCount] = {{nullptr, 1.0f}, {nullptr, -1.0f}};
+        for (int i = 0; i < kPestCount; ++i) {
+            b2BodyDef pestBodyDef;
+            pestBodyDef.type = b2_kinematicBody;
+            pestBodyDef.position.Set(i == 0 ? 1.0f : 24.0f, kPestY);
+            pestBodyDef.linearVelocity.Set(kPestSpeed * pests[i].direction, 0.0f);
+            pests[i].body = world.CreateBody(&pestBodyDef);
+
+            b2CircleShape pestShape;
+            pestShape.m_radius = kPestRadius;
+            b2FixtureDef pestFixtureDef;
+            pestFixtureDef.shape = &pestShape;
+            pests[i].body->CreateFixture(&pestFixtureDef);
+        }
+
+        GardenContactListener contactListener(plants, pests);
+        world.SetContactListener(&contactListener);
+
         glClearColor(0.72f, 0.84f, 0.75f, 1.0f);
         double previousTime = glfwGetTime();
         float accumulator = 0.0f;
         bool mouseWasDown = false;
         bool beamModeKeyWasDown = false;
         bool uvMode = false;
-        // The left plant starts healthy; the right plant needs UV treatment.
-        Plant plants[] = {
-                {kHealthyPlantX, false, 0.0f, 1.0f},
-                {kInfectedPlantX, true, 0.0f, 0.0f},
-        };
 
         while (!window.shouldClose()) {
             gfx::processInput(window);
@@ -387,23 +556,68 @@ int main() {
                 lensJoint->SetMotorSpeed(direction * kLensMotorSpeed);
             }
 
+            for (Pest& pest : pests) {
+                if (!pest.body) {
+                    continue;
+                }
+                const float x = pest.body->GetPosition().x;
+                if ((x <= kPestMinX && pest.direction < 0.0f) ||
+                    (x >= kPestMaxX && pest.direction > 0.0f)) {
+                    pest.direction *= -1.0f;
+                    pest.body->SetLinearVelocity(
+                            b2Vec2(kPestSpeed * pest.direction, 0.0f));
+                }
+            }
+
             accumulator += frameTime;
             while (accumulator >= kStepSeconds) {
                 world.Step(kStepSeconds, 8, 3);
                 accumulator -= kStepSeconds;
             }
 
+            // Remove depleted plants from pest contacts and beam clipping.
+            for (Plant& plant : plants) {
+                if (plant.health == 0 && plant.body) {
+                    world.DestroyBody(plant.body);
+                    plant.body = nullptr;
+                }
+            }
+
             // Trace after stepping so reflection follows the lens's latest position and angle.
             BeamPath beam = traceBeam(world, pedestalAnchor, lensFixture);
             bool plantInBeam[2] = {false, false};
-            clipBeamAtPlants(beam.incoming, plants, plantInBeam, 2);
+            bool weedInBeam = false;
+            if (clipBeamAtObstacles(beam.incoming, plants, weed, plantInBeam,
+                                    weedInBeam, kPlantCount)) {
+                beam.incomingHitBody = nullptr;
+                beam.hasReflectedSegment = false;
+            }
             if (beam.hasReflectedSegment) {
-                clipBeamAtPlants(beam.reflected, plants, plantInBeam, 2);
+                if (clipBeamAtObstacles(beam.reflected, plants, weed, plantInBeam,
+                                        weedInBeam, kPlantCount)) {
+                    beam.reflectedHitBody = nullptr;
+                }
             }
 
-            // Growth advances linearly to its cap; UV only cures the infected plant.
-            for (int i = 0; i < 2; ++i) {
-                if (!plantInBeam[i]) {
+            // Destroy pests struck by either light segment after the physics step.
+            for (Pest& pest : pests) {
+                if (pest.body && (beam.incomingHitBody == pest.body ||
+                                  beam.reflectedHitBody == pest.body)) {
+                    world.DestroyBody(pest.body);
+                    pest.body = nullptr;
+                }
+            }
+
+            // The single weed grows linearly under sunlight and blocks either beam mode.
+            if (weedInBeam && !uvMode) {
+                weed.growthMeters += frameTime *
+                                    (kPlantMaxHeight - kPlantStartingHeight) /
+                                    kPlantGrowthSeconds;
+            }
+
+            // Growth advances linearly; destroyed plants no longer grow or cure.
+            for (int i = 0; i < kPlantCount; ++i) {
+                if (!plantInBeam[i] || plants[i].health == 0) {
                     continue;
                 }
 
@@ -415,20 +629,35 @@ int main() {
                 }
             }
 
+            bool gardenDestroyed = true;
             int healthyPlants = 0;
             for (const Plant& plant : plants) {
-                if (!plant.infected || plant.cure >= 1.0f) {
+                if (plant.health > 0) {
+                    gardenDestroyed = false;
+                }
+                if (plant.health > 0 && (!plant.infected || plant.cure >= 1.0f)) {
                     ++healthyPlants;
                 }
             }
-            const std::string title =
+            std::string title =
                     "SUNSHINE | Drag lens; A/D rotate; Space: sun/UV | L " +
                     std::to_string(static_cast<int>(plants[0].growth * 100.0f)) + "% R " +
                     std::to_string(static_cast<int>(plants[1].growth * 100.0f)) +
                     "% | Healthy " + std::to_string(healthyPlants) + "/2 | UV " +
-                    std::to_string(static_cast<int>(plants[1].cure * 100.0f)) + "%";
+                    std::to_string(static_cast<int>(plants[1].cure * 100.0f)) + "% | HP " +
+                    std::to_string(plants[0].health) + "/" +
+                    std::to_string(plants[1].health) + " | Pests ";
+            int livingPestCount = 0;
+            for (const Pest& pest : pests) {
+                livingPestCount += pest.body != nullptr;
+            }
+            title += std::to_string(livingPestCount);
+            if (gardenDestroyed) {
+                title += " | LOSE: garden destroyed";
+            }
             window.setTitle(title);
 
+            glClearColor(0.72f, 0.84f, 0.75f, 1.0f);
             glClear(GL_COLOR_BUFFER_BIT);
             drawBody(ground, 12.5f, 0.25f, 0.35f, 0.48f, 0.30f);
             drawBody(pedestalBase, 0.75f, 0.18f, 0.48f, 0.34f, 0.20f);
@@ -439,8 +668,14 @@ int main() {
             if (beam.hasReflectedSegment) {
                 drawBeamSegment(beam.reflected, beamRed, beamGreen, 1.0f);
             }
+            drawWeed(weed);
             for (const Plant& plant : plants) {
                 drawPlant(plant);
+            }
+            for (const Pest& pest : pests) {
+                if (pest.body) {
+                    drawPest(pest);
+                }
             }
             drawBody(lens, kLensHalfWidth, kLensHalfHeight,
                      dragJoint ? 1.0f : 0.25f, dragJoint ? 0.75f : 0.8f, 0.95f);
