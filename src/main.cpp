@@ -7,6 +7,7 @@
 #include <cstdlib>
 #include <exception>
 #include <iostream>
+#include <string>
 
 #include "core/glfw_context.h"
 #include "core/input.h"
@@ -22,6 +23,15 @@ constexpr float kStepSeconds = 1.0f / 60.0f;
 constexpr float kLensHalfWidth = 0.9f;
 constexpr float kLensHalfHeight = 0.16f;
 constexpr float kLensMotorSpeed = 2.5f;
+constexpr float kHealthyPlantX = 4.0f;
+constexpr float kInfectedPlantX = 21.0f;
+constexpr float kPlantBaseY = 0.5f;
+constexpr float kPlantStartingHeight = 0.25f;
+constexpr float kPlantMaxHeight = 2.5f;
+constexpr float kPlantGrowthSeconds = 12.0f;
+constexpr float kPlantCureSeconds = 6.0f;
+constexpr float kPlantHalfWidth = 0.75f;
+constexpr float kBeamHalfWidth = 0.05f;
 
 struct BeamSegment {
     b2Vec2 start;
@@ -32,6 +42,18 @@ struct BeamPath {
     BeamSegment incoming;
     BeamSegment reflected;
     bool hasReflectedSegment;
+};
+
+struct Plant {
+    float x;
+    bool infected;
+    float growth = 0.0f;
+    float cure = 0.0f;
+
+    float height() const {
+        const float boundedGrowth = std::clamp(growth, 0.0f, 1.0f);
+        return kPlantStartingHeight + boundedGrowth * (kPlantMaxHeight - kPlantStartingHeight);
+    }
 };
 
 class BeamRayCastCallback final : public b2RayCastCallback {
@@ -117,6 +139,108 @@ void drawBeamSegment(const BeamSegment& beam, float r, float g, float b) {
                  -std::atan2(delta.y, delta.x), r, g, b);
 }
 
+// Clip a beam at one plant's current bounds and report whether it touches the plant.
+bool clipBeamAtPlant(BeamSegment& beam, const Plant& plant) {
+    const b2Vec2 delta = beam.end - beam.start;
+    float entry = 0.0f;
+    float exit = 1.0f;
+
+    const auto clipAxis = [&entry, &exit](float start, float direction, float minimum,
+                                          float maximum) {
+        if (std::abs(direction) < 0.000001f) {
+            return start >= minimum && start <= maximum;
+        }
+
+        float first = (minimum - start) / direction;
+        float second = (maximum - start) / direction;
+        if (first > second) {
+            std::swap(first, second);
+        }
+        entry = std::max(entry, first);
+        exit = std::min(exit, second);
+        return entry <= exit;
+    };
+
+    if (!clipAxis(beam.start.x, delta.x, plant.x - kPlantHalfWidth - kBeamHalfWidth,
+                  plant.x + kPlantHalfWidth + kBeamHalfWidth) ||
+        !clipAxis(beam.start.y, delta.y, kPlantBaseY - kBeamHalfWidth,
+                  kPlantBaseY + plant.height() + 0.2f + kBeamHalfWidth)) {
+        return false;
+    }
+
+    beam.end = beam.start + entry * delta;
+    return true;
+}
+
+// Clip each segment at its first plant so beams cannot pass through a plant behind it.
+void clipBeamAtPlants(BeamSegment& beam, const Plant* plants, bool* plantInBeam, int plantCount) {
+    const BeamSegment originalBeam = beam;
+    const b2Vec2 direction = originalBeam.end - originalBeam.start;
+    const float directionLengthSquared = direction.LengthSquared();
+    float closestFraction = 2.0f;
+    int closestPlant = -1;
+
+    for (int i = 0; i < plantCount; ++i) {
+        BeamSegment candidate = originalBeam;
+        if (!clipBeamAtPlant(candidate, plants[i])) {
+            continue;
+        }
+
+        const float fraction = directionLengthSquared > 0.0f
+                                       ? b2Dot(candidate.end - originalBeam.start, direction) /
+                                                 directionLengthSquared
+                                       : 0.0f;
+        if (fraction < closestFraction) {
+            closestFraction = fraction;
+            closestPlant = i;
+        }
+    }
+
+    if (closestPlant >= 0) {
+        beam.end = originalBeam.start + closestFraction * direction;
+        plantInBeam[closestPlant] = true;
+    }
+}
+
+void drawPlant(const Plant& plant) {
+    // Keep the stem and leaves healthy-colored while the infected bulb cures from purple to yellow.
+    constexpr float kBrownRed = 0.42f;
+    constexpr float kBrownGreen = 0.24f;
+    constexpr float kBrownBlue = 0.12f;
+    constexpr float kLeafRed = 0.16f;
+    constexpr float kLeafGreen = 0.58f;
+    constexpr float kLeafBlue = 0.20f;
+    constexpr float kPurpleRed = 0.58f;
+    constexpr float kPurpleGreen = 0.16f;
+    constexpr float kPurpleBlue = 0.78f;
+    constexpr float kYellowRed = 1.0f;
+    constexpr float kYellowGreen = 0.82f;
+    constexpr float kYellowBlue = 0.12f;
+
+    const float bulbProgress = plant.infected ? std::clamp(plant.cure, 0.0f, 1.0f) : 1.0f;
+    const float bulbRed = kPurpleRed + (kYellowRed - kPurpleRed) * bulbProgress;
+    const float bulbGreen = kPurpleGreen + (kYellowGreen - kPurpleGreen) * bulbProgress;
+    const float bulbBlue = kPurpleBlue + (kYellowBlue - kPurpleBlue) * bulbProgress;
+    const float x = plant.x * kPixelsPerMeter;
+    const float baseY = kWindowHeight - kPlantBaseY * kPixelsPerMeter;
+    const float height = plant.height() * kPixelsPerMeter;
+    const float leafWidth = (18.0f + 18.0f * plant.growth);
+    const float stemHeight = std::max(height - 10.0f, 3.0f);
+    const float bulbY = baseY - height + 9.0f;
+
+    gfx::drawBox(x, baseY - stemHeight * 0.5f, 8.0f, stemHeight, 0.0f,
+                 kBrownRed, kBrownGreen, kBrownBlue);
+    gfx::drawBox(x, baseY - height * 0.52f, leafWidth, 8.0f, 0.45f,
+                 kLeafRed, kLeafGreen, kLeafBlue);
+    gfx::drawBox(x, baseY - height * 0.72f, leafWidth, 8.0f, -0.45f,
+                 kLeafRed, kLeafGreen, kLeafBlue);
+
+    // Three stacked boxes make a compact, tapered bulb with the current health color.
+    gfx::drawBox(x, bulbY - 7.0f, 10.0f, 5.0f, 0.0f, bulbRed, bulbGreen, bulbBlue);
+    gfx::drawBox(x, bulbY, 20.0f, 10.0f, 0.0f, bulbRed, bulbGreen, bulbBlue);
+    gfx::drawBox(x, bulbY + 7.0f, 12.0f, 5.0f, 0.0f, bulbRed, bulbGreen, bulbBlue);
+}
+
 }  // namespace
 
 int main() {
@@ -193,6 +317,11 @@ int main() {
         bool mouseWasDown = false;
         bool beamModeKeyWasDown = false;
         bool uvMode = false;
+        // The left plant starts healthy; the right plant needs UV treatment.
+        Plant plants[] = {
+                {kHealthyPlantX, false, 0.0f, 1.0f},
+                {kInfectedPlantX, true, 0.0f, 0.0f},
+        };
 
         while (!window.shouldClose()) {
             gfx::processInput(window);
@@ -265,7 +394,40 @@ int main() {
             }
 
             // Trace after stepping so reflection follows the lens's latest position and angle.
-            const BeamPath beam = traceBeam(world, pedestalAnchor, lensFixture);
+            BeamPath beam = traceBeam(world, pedestalAnchor, lensFixture);
+            bool plantInBeam[2] = {false, false};
+            clipBeamAtPlants(beam.incoming, plants, plantInBeam, 2);
+            if (beam.hasReflectedSegment) {
+                clipBeamAtPlants(beam.reflected, plants, plantInBeam, 2);
+            }
+
+            // Growth advances linearly to its cap; UV only cures the infected plant.
+            for (int i = 0; i < 2; ++i) {
+                if (!plantInBeam[i]) {
+                    continue;
+                }
+
+                if (uvMode && plants[i].infected) {
+                    plants[i].cure = std::min(plants[i].cure + frameTime / kPlantCureSeconds, 1.0f);
+                } else if (!uvMode) {
+                    plants[i].growth = std::min(plants[i].growth + frameTime / kPlantGrowthSeconds,
+                                                1.0f);
+                }
+            }
+
+            int healthyPlants = 0;
+            for (const Plant& plant : plants) {
+                if (!plant.infected || plant.cure >= 1.0f) {
+                    ++healthyPlants;
+                }
+            }
+            const std::string title =
+                    "SUNSHINE | Drag lens; A/D rotate; Space: sun/UV | L " +
+                    std::to_string(static_cast<int>(plants[0].growth * 100.0f)) + "% R " +
+                    std::to_string(static_cast<int>(plants[1].growth * 100.0f)) +
+                    "% | Healthy " + std::to_string(healthyPlants) + "/2 | UV " +
+                    std::to_string(static_cast<int>(plants[1].cure * 100.0f)) + "%";
+            window.setTitle(title);
 
             glClear(GL_COLOR_BUFFER_BIT);
             drawBody(ground, 12.5f, 0.25f, 0.35f, 0.48f, 0.30f);
@@ -276,6 +438,9 @@ int main() {
             drawBeamSegment(beam.incoming, beamRed, beamGreen, 1.0f);
             if (beam.hasReflectedSegment) {
                 drawBeamSegment(beam.reflected, beamRed, beamGreen, 1.0f);
+            }
+            for (const Plant& plant : plants) {
+                drawPlant(plant);
             }
             drawBody(lens, kLensHalfWidth, kLensHalfHeight,
                      dragJoint ? 1.0f : 0.25f, dragJoint ? 0.75f : 0.8f, 0.95f);

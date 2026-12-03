@@ -75,4 +75,8 @@ void Window::getCursorPosition(double& x, double& y) const {
     glfwGetCursorPos(handle_.get(), &x, &y);
 }
 
+void Window::setTitle(const std::string& title) const {
+    glfwSetWindowTitle(handle_.get(), title.c_str());
+}
+
 }  // namespace gfx

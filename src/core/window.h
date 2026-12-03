@@ -29,6 +29,7 @@ public:
     bool isKeyPressed(int key) const;
     bool isMouseButtonPressed(int button) const;
     void getCursorPosition(double& x, double& y) const;
+    void setTitle(const std::string& title) const;
 
 private:
     struct Deleter {
