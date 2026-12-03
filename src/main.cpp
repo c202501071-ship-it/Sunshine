@@ -111,6 +111,13 @@ struct Pest {
     float direction = 1.0f;
 };
 
+enum class GameState {
+    Title,
+    Playing,
+    Won,
+    Lost,
+};
+
 class GardenContactListener final : public b2ContactListener {
 public:
     GardenContactListener(Plant* plants, std::vector<Pest>& pests,
@@ -575,6 +582,56 @@ void drawPlant(const Plant& plant) {
     gfx::drawBox(x, bulbY + 7.0f, 12.0f, 5.0f, 0.0f, bulbRed, bulbGreen, bulbBlue);
 }
 
+// Show the game name, core instructions, and controls before the level starts.
+void drawTitleScreen() {
+    glClearColor(0.10f, 0.18f, 0.14f, 1.0f);
+    glClear(GL_COLOR_BUFFER_BIT);
+    gfx::drawBox(400.0f, 300.0f, 730.0f, 500.0f, 0.0f, 0.13f, 0.24f, 0.18f);
+    gfx::drawText("SUNSHINE", 280.0f, 115.0f, 5.0f, 1.0f, 0.88f, 0.28f);
+    gfx::drawText("A PHYSICS LIGHT-ROUTING PUZZLE", 164.0f, 190.0f, 2.0f,
+                  0.86f, 0.94f, 0.84f);
+    gfx::drawText("DRAG LENSES TO PLACE THEM ON THE STANDS", 140.0f, 250.0f, 2.0f,
+                  0.86f, 0.94f, 0.84f);
+    gfx::drawText("CLICK A LENS THEN USE A/D OR ARROWS TO ROTATE", 116.0f, 290.0f, 2.0f,
+                  0.86f, 0.94f, 0.84f);
+    gfx::drawText("SPACE SWITCHES BETWEEN SUNLIGHT AND UV", 164.0f, 330.0f, 2.0f,
+                  0.86f, 0.94f, 0.84f);
+    gfx::drawText("GROW EVERY PLANT AND CURE THE INFECTED ONE", 140.0f, 370.0f, 2.0f,
+                  0.86f, 0.94f, 0.84f);
+    gfx::drawText("AVOID PESTS TO PROTECT YOUR PLANTS", 140.0f, 410.0f, 2.0f,
+                  0.86f, 0.94f, 0.84f);
+    gfx::drawText("R RESTARTS  |  ESC QUITS", 262.0f, 445.0f, 2.0f,
+                  0.86f, 0.94f, 0.84f);
+    gfx::drawText("LEFT CLICK TO START", 286.0f, 485.0f, 2.0f, 1.0f, 0.88f, 0.28f);
+}
+
+// Keep progression, health, hazards, and the active beam mode visible during play.
+void drawHud(const Plant* plants, int curedPlants, int pestCount, bool uvMode) {
+    gfx::drawBox(178.0f, 55.0f, 350.0f, 96.0f, 0.0f, 0.10f, 0.16f, 0.13f);
+    const float beamRed = uvMode ? 0.70f : 1.0f;
+    const float beamGreen = uvMode ? 0.78f : 0.90f;
+    const float beamBlue = uvMode ? 1.0f : 0.42f;
+    gfx::drawText("CURED: " + std::to_string(curedPlants) + "/2  BEAM: " +
+                          (uvMode ? "UV" : "SUN"),
+                  16.0f, 18.0f, 1.8f, beamRed, beamGreen, beamBlue);
+    gfx::drawText("HEALTH: L " + std::to_string(plants[0].health) + "/3  R " +
+                          std::to_string(plants[1].health) + "/3",
+                  16.0f, 40.0f, 1.8f, 0.88f, 0.94f, 0.84f);
+    gfx::drawText("PESTS: " + std::to_string(pestCount),
+                  16.0f, 62.0f, 1.8f, 0.88f, 0.94f, 0.84f);
+}
+
+void drawResultOverlay(GameState state, const std::string& reason) {
+    gfx::drawBox(400.0f, 300.0f, 650.0f, 190.0f, 0.0f, 0.08f, 0.12f, 0.10f);
+    gfx::drawText(state == GameState::Won ? "YOU WIN!" : "GARDEN LOST",
+                  state == GameState::Won ? 304.0f : 274.0f, 250.0f, 4.0f,
+                  1.0f, 0.88f, 0.28f);
+    gfx::drawText(reason, 400.0f - reason.size() * 6.0f, 320.0f, 2.0f,
+                  0.90f, 0.94f, 0.88f);
+    gfx::drawText("R RESTARTS  |  ESC QUITS", 262.0f, 370.0f, 2.0f,
+                  0.90f, 0.94f, 0.88f);
+}
+
 }  // namespace
 
 int main() {
@@ -689,7 +746,7 @@ int main() {
         Weed weed;
         updateWeedCollider(world, weed, maximumWeedHeight(world, weed));
         const float plantCollisionHeight = kPlantMaxHeight + 0.2f;
-        for (Plant& plant : plants) {
+        const auto createPlantBody = [&](Plant& plant) {
             b2BodyDef plantBodyDef;
             plantBodyDef.type = b2_dynamicBody;
             plantBodyDef.position.Set(plant.x, kPlantBaseY + plantCollisionHeight * 0.5f);
@@ -704,6 +761,9 @@ int main() {
             plantFixtureDef.density = 1.0f;
             plantFixtureDef.isSensor = true;
             plant.body->CreateFixture(&plantFixtureDef);
+        };
+        for (Plant& plant : plants) {
+            createPlantBody(plant);
         }
 
         // Spawn pests across the upper-right area, alternating their travel direction.
@@ -747,12 +807,165 @@ int main() {
         double previousTime = glfwGetTime();
         float accumulator = 0.0f;
         float pestSpawnTimer = 0.0f;
+        GameState gameState = GameState::Title;
+        std::string terminalReason;
+        BeamPath beam;
+        int curedPlants = 0;
         bool mouseWasDown = false;
         bool beamModeKeyWasDown = false;
+        bool restartKeyWasDown = false;
         bool uvMode = false;
+
+        // Restart restores every mutable object while keeping the static level intact.
+        const auto resetGame = [&]() {
+            for (Lens& lens : lenses) {
+                if (lens.dragJoint) {
+                    world.DestroyJoint(lens.dragJoint);
+                    lens.dragJoint = nullptr;
+                }
+                if (lens.pedestalJoint) {
+                    world.DestroyJoint(lens.pedestalJoint);
+                    lens.pedestalJoint = nullptr;
+                }
+                lens.pedestalIndex = -1;
+            }
+            selectedLens = nullptr;
+            draggedLens = nullptr;
+            for (int i = 0; i < kLensCount; ++i) {
+                lenses[i].body->SetTransform(pedestalAnchors[i], lensAngles[i]);
+                lenses[i].body->SetLinearVelocity(b2Vec2_zero);
+                lenses[i].body->SetAngularVelocity(0.0f);
+                attachLensToPedestal(lenses[i], i);
+            }
+
+            for (Plant& plant : plants) {
+                plant.growth = 0.0f;
+                plant.cure = plant.infected ? 0.0f : 1.0f;
+                plant.health = kPlantMaxHealth;
+                if (!plant.body) {
+                    createPlantBody(plant);
+                }
+            }
+            weed.growthMeters = 0.0f;
+
+            for (const Pest& pest : pests) {
+                if (pest.body) {
+                    world.DestroyBody(pest.body);
+                }
+            }
+            pests.clear();
+            pestSpawnIndex = 0;
+            updateWeedCollider(world, weed, maximumWeedHeight(world, weed));
+            for (int i = 0; i < kMaxPestCount; ++i) {
+                spawnPest();
+            }
+
+            pestSpawnTimer = 0.0f;
+            accumulator = 0.0f;
+            uvMode = false;
+            beamModeKeyWasDown = window.isKeyPressed(GLFW_KEY_SPACE);
+            beam = BeamPath{};
+            curedPlants = 0;
+            terminalReason.clear();
+            gameState = GameState::Playing;
+        };
+
+        // Keep the same final garden frame visible behind the HUD and end-state panel.
+        const auto renderGame = [&]() {
+            glClearColor(0.72f, 0.84f, 0.75f, 1.0f);
+            glClear(GL_COLOR_BUFFER_BIT);
+            drawBody(ground, 12.5f, 0.25f, 0.35f, 0.48f, 0.30f);
+            drawBody(lowerWall, kCentralWallHalfWidth, kLowerWallHeight * 0.5f,
+                     0.22f, 0.25f, 0.28f);
+            drawBody(upperWall, kCentralWallHalfWidth,
+                     (viewHeight - kUpperWallBottom) * 0.5f, 0.22f, 0.25f, 0.28f);
+            for (const Pedestal& pedestal : pedestals) {
+                drawBody(pedestal.base, 0.75f, 0.18f, 0.48f, 0.34f, 0.20f);
+                drawBody(pedestal.stem, 0.13f, 0.65f, 0.48f, 0.34f, 0.20f);
+            }
+            const float beamRed = uvMode ? 0.76f : 1.0f;
+            const float beamGreen = uvMode ? 0.32f : 0.88f;
+            for (int i = 0; i < beam.segmentCount; ++i) {
+                drawBeamSegment(beam.segments[i], beamRed, beamGreen, 1.0f);
+            }
+            drawWeed(weed);
+            for (const Plant& plant : plants) {
+                drawPlant(plant);
+            }
+            for (const Pest& pest : pests) {
+                if (pest.body) {
+                    drawPest(pest);
+                }
+            }
+            for (Lens& lens : lenses) {
+                const bool lensControlled = &lens == selectedLens &&
+                                            (lens.dragJoint || lens.pedestalJoint);
+                if (lensControlled) {
+                    drawBody(lens.body, kLensHalfWidth + 0.12f, kLensHalfHeight + 0.11f,
+                             1.0f, 0.88f, 0.18f);
+                }
+                drawBody(lens.body, kLensHalfWidth, kLensHalfHeight,
+                         lensControlled ? 1.0f : 0.25f,
+                         lensControlled ? 0.75f : 0.8f, 0.95f);
+            }
+            for (const Pedestal& pedestal : pedestals) {
+                gfx::drawBox(pedestal.anchor.x * kPixelsPerMeter,
+                             kWindowHeight - pedestal.anchor.y * kPixelsPerMeter,
+                             8.0f, 8.0f, 0.0f, 1.0f, 0.82f, 0.25f);
+            }
+            drawHud(plants, curedPlants, static_cast<int>(pests.size()), uvMode);
+            if (gameState == GameState::Won || gameState == GameState::Lost) {
+                drawResultOverlay(gameState, terminalReason);
+            }
+        };
+        const auto updateWindowTitle = [&]() {
+            if (gameState == GameState::Won) {
+                window.setTitle("SUNSHINE | WIN");
+            } else if (gameState == GameState::Lost) {
+                window.setTitle("SUNSHINE | LOSE: " + terminalReason);
+            } else {
+                window.setTitle("SUNSHINE | Playing");
+            }
+        };
 
         while (!window.shouldClose()) {
             gfx::processInput(window);
+
+            const double now = glfwGetTime();
+            const float frameTime = std::min(static_cast<float>(now - previousTime), 0.05f);
+            previousTime = now;
+            const bool mouseDown = window.isMouseButtonPressed(GLFW_MOUSE_BUTTON_LEFT);
+            const bool restartKeyDown = window.isKeyPressed(GLFW_KEY_R);
+
+            if (gameState == GameState::Title) {
+                if (mouseDown && !mouseWasDown) {
+                    gameState = GameState::Playing;
+                    mouseWasDown = true;
+                } else {
+                    drawTitleScreen();
+                    window.setTitle("SUNSHINE | Left click to start");
+                    window.swapBuffers();
+                    window.pollEvents();
+                    mouseWasDown = mouseDown;
+                    restartKeyWasDown = restartKeyDown;
+                    continue;
+                }
+            }
+
+            if (restartKeyDown && !restartKeyWasDown) {
+                resetGame();
+                mouseWasDown = mouseDown;
+            }
+            restartKeyWasDown = restartKeyDown;
+
+            if (gameState != GameState::Playing) {
+                renderGame();
+                updateWindowTitle();
+                window.swapBuffers();
+                window.pollEvents();
+                mouseWasDown = mouseDown;
+                continue;
+            }
 
             // Space switches the color-coded ray between sunlight and UV modes.
             const bool beamModeKeyDown = window.isKeyPressed(GLFW_KEY_SPACE);
@@ -760,10 +973,6 @@ int main() {
                 uvMode = !uvMode;
             }
             beamModeKeyWasDown = beamModeKeyDown;
-
-            const double now = glfwGetTime();
-            const float frameTime = std::min(static_cast<float>(now - previousTime), 0.05f);
-            previousTime = now;
 
             // Refill a vacancy after a short delay without exceeding the population cap.
             if (pests.size() < kMaxPestCount) {
@@ -780,7 +989,6 @@ int main() {
             double mouseY = 0.0;
             window.getCursorPosition(mouseX, mouseY);
             const b2Vec2 cursor = screenToWorld(mouseX, mouseY);
-            const bool mouseDown = window.isMouseButtonPressed(GLFW_MOUSE_BUTTON_LEFT);
 
             // A mouse joint selects either lens without bypassing Box2D physics.
             if (mouseDown && !mouseWasDown) {
@@ -888,7 +1096,7 @@ int main() {
             }
 
             // Trace after stepping so reflection follows the lens's latest position and angle.
-            BeamPath beam = traceBeam(world, pedestals[0].anchor, lenses, kLensCount);
+            beam = traceBeam(world, pedestals[0].anchor, lenses, kLensCount);
             bool plantInBeam[2] = {false, false};
             bool weedInBeam = false;
             for (int i = 0; i < beam.segmentCount; ++i) {
@@ -942,71 +1150,31 @@ int main() {
             }
 
             bool gardenDestroyed = true;
-            int healthyPlants = 0;
+            bool allTargetsComplete = true;
+            curedPlants = 0;
             for (const Plant& plant : plants) {
                 if (plant.health > 0) {
                     gardenDestroyed = false;
                 }
-                if (plant.health > 0 && (!plant.infected || plant.cure >= 1.0f)) {
-                    ++healthyPlants;
+                const bool plantCured = plant.health > 0 &&
+                                        (!plant.infected || plant.cure >= 1.0f);
+                if (plantCured) {
+                    ++curedPlants;
+                }
+                if (!plantCured || plant.growth < 1.0f) {
+                    allTargetsComplete = false;
                 }
             }
-            std::string title =
-                    "SUNSHINE | Two stands; drag lens; A/D rotate; Space: sun/UV | L " +
-                    std::to_string(static_cast<int>(plants[0].growth * 100.0f)) + "% R " +
-                    std::to_string(static_cast<int>(plants[1].growth * 100.0f)) +
-                    "% | Healthy " + std::to_string(healthyPlants) + "/2 | UV " +
-                    std::to_string(static_cast<int>(plants[1].cure * 100.0f)) + "% | HP " +
-                    std::to_string(plants[0].health) + "/" +
-                    std::to_string(plants[1].health) + " | Pests ";
-            title += std::to_string(pests.size());
-            if (gardenDestroyed) {
-                title += " | LOSE: garden destroyed";
-            }
-            window.setTitle(title);
 
-            glClearColor(0.72f, 0.84f, 0.75f, 1.0f);
-            glClear(GL_COLOR_BUFFER_BIT);
-            drawBody(ground, 12.5f, 0.25f, 0.35f, 0.48f, 0.30f);
-            drawBody(lowerWall, kCentralWallHalfWidth, kLowerWallHeight * 0.5f,
-                     0.22f, 0.25f, 0.28f);
-            drawBody(upperWall, kCentralWallHalfWidth,
-                     (viewHeight - kUpperWallBottom) * 0.5f, 0.22f, 0.25f, 0.28f);
-            for (const Pedestal& pedestal : pedestals) {
-                drawBody(pedestal.base, 0.75f, 0.18f, 0.48f, 0.34f, 0.20f);
-                drawBody(pedestal.stem, 0.13f, 0.65f, 0.48f, 0.34f, 0.20f);
+            if (gardenDestroyed) {
+                gameState = GameState::Lost;
+                terminalReason = "ALL PLANTS DESTROYED";
+            } else if (allTargetsComplete) {
+                gameState = GameState::Won;
+                terminalReason = "EVERY PLANT IS GROWN AND CURED";
             }
-            const float beamRed = uvMode ? 0.76f : 1.0f;
-            const float beamGreen = uvMode ? 0.32f : 0.88f;
-            for (int i = 0; i < beam.segmentCount; ++i) {
-                drawBeamSegment(beam.segments[i], beamRed, beamGreen, 1.0f);
-            }
-            drawWeed(weed);
-            for (const Plant& plant : plants) {
-                drawPlant(plant);
-            }
-            for (const Pest& pest : pests) {
-                if (pest.body) {
-                    drawPest(pest);
-                }
-            }
-            // Highlight only the selected lens while it is being dragged or mounted.
-            for (Lens& lens : lenses) {
-                const bool lensControlled = &lens == selectedLens &&
-                                            (lens.dragJoint || lens.pedestalJoint);
-                if (lensControlled) {
-                    drawBody(lens.body, kLensHalfWidth + 0.12f, kLensHalfHeight + 0.11f,
-                             1.0f, 0.88f, 0.18f);
-                }
-                drawBody(lens.body, kLensHalfWidth, kLensHalfHeight,
-                         lensControlled ? 1.0f : 0.25f,
-                         lensControlled ? 0.75f : 0.8f, 0.95f);
-            }
-            for (const Pedestal& pedestal : pedestals) {
-                gfx::drawBox(pedestal.anchor.x * kPixelsPerMeter,
-                             kWindowHeight - pedestal.anchor.y * kPixelsPerMeter,
-                             8.0f, 8.0f, 0.0f, 1.0f, 0.82f, 0.25f);
-            }
+            updateWindowTitle();
+            renderGame();
 
             window.swapBuffers();
             window.pollEvents();
