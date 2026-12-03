@@ -51,11 +51,9 @@ struct BeamSegment {
 };
 
 struct BeamPath {
-    BeamSegment incoming;
-    BeamSegment reflected;
-    bool hasReflectedSegment;
-    const b2Body* incomingHitBody;
-    const b2Body* reflectedHitBody;
+    BeamSegment segments[kLensCount + 1]{};
+    const b2Body* hitBodies[kLensCount + 1]{};
+    int segmentCount = 0;
 };
 
 struct Lens {
@@ -161,39 +159,54 @@ private:
 
 BeamPath traceBeam(const b2World& world, const b2Vec2& pedestalTarget,
                    const Lens* lenses, int lensCount) {
-    // Keep the sunlight source fixed at the screen's top-left and aim it at the pedestal.
-    const b2Vec2 start(0.0f, kWindowHeight / kPixelsPerMeter);
-    BeamRayCastCallback callback;
-    world.RayCast(&callback, start, pedestalTarget);
-    const b2Vec2 incomingEnd = callback.hasHit() ? callback.hitPoint() : pedestalTarget;
-    BeamPath path{{start, incomingEnd}, {}, false, callback.hitBody(), nullptr};
+    // Keep the sunlight path fixed; any lens along it can reflect the beam.
+    BeamPath path;
+    b2Vec2 rayStart(0.0f, kWindowHeight / kPixelsPerMeter);
+    b2Vec2 rayEnd = pedestalTarget;
+    const b2Fixture* ignoredFixture = nullptr;
+    const b2Fixture* reflectedLenses[kLensCount]{};
+    int reflectedLensCount = 0;
 
-    const b2Fixture* reflectingLens = nullptr;
-    for (int i = 0; i < lensCount; ++i) {
-        if (callback.hitFixture() == lenses[i].fixture) {
-            reflectingLens = lenses[i].fixture;
+    // Each lens can redirect the beam once, so tracing always has a fixed upper bound.
+    for (int segmentIndex = 0; segmentIndex <= lensCount; ++segmentIndex) {
+        BeamRayCastCallback callback(ignoredFixture);
+        world.RayCast(&callback, rayStart, rayEnd);
+        path.segments[segmentIndex] = {
+                rayStart, callback.hasHit() ? callback.hitPoint() : rayEnd};
+        path.hitBodies[segmentIndex] = callback.hitBody();
+        ++path.segmentCount;
+
+        int lensIndex = -1;
+        for (int i = 0; i < lensCount; ++i) {
+            if (callback.hitFixture() == lenses[i].fixture) {
+                lensIndex = i;
+                break;
+            }
+        }
+        if (lensIndex < 0 || segmentIndex == lensCount) {
             break;
         }
-    }
-    if (!reflectingLens) {
-        return path;
+
+        bool alreadyReflected = false;
+        for (int i = 0; i < reflectedLensCount; ++i) {
+            alreadyReflected = alreadyReflected || reflectedLenses[i] == lenses[lensIndex].fixture;
+        }
+        if (alreadyReflected) {
+            break;
+        }
+
+        reflectedLenses[reflectedLensCount++] = lenses[lensIndex].fixture;
+        b2Vec2 incomingDirection = rayEnd - rayStart;
+        incomingDirection.Normalize();
+        const b2Vec2 normal = callback.hitNormal();
+        b2Vec2 reflectedDirection = incomingDirection -
+                                    2.0f * b2Dot(incomingDirection, normal) * normal;
+        reflectedDirection.Normalize();
+        rayStart = callback.hitPoint();
+        rayEnd = rayStart + 30.0f * reflectedDirection;
+        ignoredFixture = lenses[lensIndex].fixture;
     }
 
-    // Reflect the incoming direction across the lens surface normal.
-    b2Vec2 incomingDirection = pedestalTarget - start;
-    incomingDirection.Normalize();
-    const b2Vec2 normal = callback.hitNormal();
-    b2Vec2 reflectedDirection = incomingDirection -
-                                2.0f * b2Dot(incomingDirection, normal) * normal;
-    reflectedDirection.Normalize();
-
-    const b2Vec2 reflectedEnd = callback.hitPoint() + 30.0f * reflectedDirection;
-    BeamRayCastCallback reflectedCallback(reflectingLens);
-    world.RayCast(&reflectedCallback, callback.hitPoint(), reflectedEnd);
-    path.reflected = {callback.hitPoint(),
-                      reflectedCallback.hasHit() ? reflectedCallback.hitPoint() : reflectedEnd};
-    path.hasReflectedSegment = true;
-    path.reflectedHitBody = reflectedCallback.hitBody();
     return path;
 }
 
@@ -629,24 +642,26 @@ int main() {
             BeamPath beam = traceBeam(world, pedestalAnchor, lenses, kLensCount);
             bool plantInBeam[2] = {false, false};
             bool weedInBeam = false;
-            if (clipBeamAtObstacles(beam.incoming, plants, weed, plantInBeam,
-                                    weedInBeam, kPlantCount)) {
-                beam.incomingHitBody = nullptr;
-                beam.hasReflectedSegment = false;
-            }
-            if (beam.hasReflectedSegment) {
-                if (clipBeamAtObstacles(beam.reflected, plants, weed, plantInBeam,
+            for (int i = 0; i < beam.segmentCount; ++i) {
+                if (clipBeamAtObstacles(beam.segments[i], plants, weed, plantInBeam,
                                         weedInBeam, kPlantCount)) {
-                    beam.reflectedHitBody = nullptr;
+                    beam.hitBodies[i] = nullptr;
+                    beam.segmentCount = i + 1;
+                    break;
                 }
             }
 
-            // Destroy pests struck by either light segment after the physics step.
+            // Destroy any pest struck along the full chain of light segments.
             for (Pest& pest : pests) {
-                if (pest.body && (beam.incomingHitBody == pest.body ||
-                                  beam.reflectedHitBody == pest.body)) {
-                    world.DestroyBody(pest.body);
-                    pest.body = nullptr;
+                if (!pest.body) {
+                    continue;
+                }
+                for (int i = 0; i < beam.segmentCount; ++i) {
+                    if (beam.hitBodies[i] == pest.body) {
+                        world.DestroyBody(pest.body);
+                        pest.body = nullptr;
+                        break;
+                    }
                 }
             }
 
@@ -706,9 +721,8 @@ int main() {
             drawBody(pedestalStem, 0.13f, 0.65f, 0.48f, 0.34f, 0.20f);
             const float beamRed = uvMode ? 0.76f : 1.0f;
             const float beamGreen = uvMode ? 0.32f : 0.88f;
-            drawBeamSegment(beam.incoming, beamRed, beamGreen, 1.0f);
-            if (beam.hasReflectedSegment) {
-                drawBeamSegment(beam.reflected, beamRed, beamGreen, 1.0f);
+            for (int i = 0; i < beam.segmentCount; ++i) {
+                drawBeamSegment(beam.segments[i], beamRed, beamGreen, 1.0f);
             }
             drawWeed(weed);
             for (const Plant& plant : plants) {
