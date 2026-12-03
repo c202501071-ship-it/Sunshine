@@ -1,13 +1,16 @@
 #include <glad/glad.h>
 #include <GLFW/glfw3.h>
 #include <box2d/box2d.h>
+#include <box2d/b2_distance.h>
 
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
 #include <exception>
 #include <iostream>
+#include <limits>
 #include <string>
+#include <vector>
 
 #include "core/glfw_context.h"
 #include "core/input.h"
@@ -24,11 +27,12 @@ constexpr float kLensHalfWidth = 0.9f;
 constexpr float kLensHalfHeight = 0.16f;
 constexpr float kLensMotorSpeed = 0.5f;
 constexpr int kLensCount = 2;
+constexpr int kPedestalCount = 2;
 constexpr int kPlantCount = 2;
-constexpr int kPestCount = 2;
-constexpr float kHealthyPlantX = 4.0f;
-constexpr float kInfectedPlantX = 21.0f;
-constexpr float kPlantBaseY = 0.5f;
+constexpr float kGroundTop = 2.75f;
+constexpr float kPlantBaseY = kGroundTop;
+constexpr float kHealthyPlantX = 6.0f;
+constexpr float kInfectedPlantX = 17.5f;
 constexpr float kPlantStartingHeight = 0.25f;
 constexpr float kPlantMaxHeight = 2.5f;
 constexpr float kPlantGrowthSeconds = 12.0f;
@@ -36,14 +40,20 @@ constexpr float kPlantCureSeconds = 6.0f;
 constexpr float kPlantHalfWidth = 0.75f;
 constexpr float kBeamHalfWidth = 0.05f;
 constexpr int kPlantMaxHealth = 3;
-constexpr float kPestSpeed = 2.0f;
-constexpr float kPestY = 0.68f;
+constexpr float kPestSpeed = 0.6f;
 constexpr float kPestRadius = 0.18f;
-constexpr float kPestMinX = 0.8f;
-constexpr float kPestMaxX = 24.2f;
-constexpr float kWeedX = 16.75f;
+constexpr int kMaxPestCount = 5;
+constexpr float kPestSpawnInterval = 1.5f;
+constexpr float kPestSpawnY = kWindowHeight / kPixelsPerMeter - 0.3f;
+constexpr float kWeedRootX = kWindowWidth / kPixelsPerMeter;
+constexpr float kWeedRootY = 15.5f;
+constexpr float kWeedAngle = 1.5707963f;
 constexpr float kWeedHalfWidth = 0.25f;
 constexpr float kWeedStartingHeight = 0.45f;
+constexpr float kCentralWallX = 10.4f;
+constexpr float kCentralWallHalfWidth = 0.45f;
+constexpr float kLowerWallHeight = 6.6f;
+constexpr float kUpperWallBottom = 14.15f;
 
 struct BeamSegment {
     b2Vec2 start;
@@ -61,6 +71,14 @@ struct Lens {
     b2Fixture* fixture = nullptr;
     b2MouseJoint* dragJoint = nullptr;
     b2RevoluteJoint* pedestalJoint = nullptr;
+    int pedestalIndex = -1;
+};
+
+struct Pedestal {
+    b2Body* base = nullptr;
+    b2Body* stem = nullptr;
+    b2Vec2 anchor = b2Vec2_zero;
+    bool inverted = false;
 };
 
 struct Plant {
@@ -79,6 +97,9 @@ struct Plant {
 
 struct Weed {
     float growthMeters = 0.0f;
+    float colliderHeight = 0.0f;
+    b2Body* body = nullptr;
+    b2Fixture* fixture = nullptr;
 
     float height() const {
         return kWeedStartingHeight + growthMeters;
@@ -92,8 +113,9 @@ struct Pest {
 
 class GardenContactListener final : public b2ContactListener {
 public:
-    GardenContactListener(Plant* plants, const Pest* pests)
-        : plants_(plants), pests_(pests) {}
+    GardenContactListener(Plant* plants, std::vector<Pest>& pests,
+                          const b2Body* lowerWall, const b2Body* upperWall)
+        : plants_(plants), pests_(&pests), lowerWall_(lowerWall), upperWall_(upperWall) {}
 
     void BeginContact(b2Contact* contact) override {
         const b2Body* bodyA = contact->GetFixtureA()->GetBody();
@@ -110,18 +132,56 @@ public:
         }
     }
 
+    void PreSolve(b2Contact* contact, const b2Manifold*) override {
+        const b2Body* bodyA = contact->GetFixtureA()->GetBody();
+        const b2Body* bodyB = contact->GetFixtureB()->GetBody();
+        if (!isWall(bodyA) && !isWall(bodyB)) {
+            return;
+        }
+
+        Pest* pest = findPest(bodyA);
+        const bool pestIsBodyA = pest != nullptr;
+        if (!pest) {
+            pest = findPest(bodyB);
+        }
+        if (!pest) {
+            return;
+        }
+
+        b2WorldManifold worldManifold;
+        contact->GetWorldManifold(&worldManifold);
+        if (std::abs(worldManifold.normal.x) < 0.5f) {
+            return;
+        }
+
+        // Turn away only when a pest meets a vertical face of the central wall.
+        const float directionAwayFromWall = pestIsBodyA ? -worldManifold.normal.x
+                                                         : worldManifold.normal.x;
+        pest->direction = directionAwayFromWall > 0.0f ? 1.0f : -1.0f;
+    }
+
 private:
     bool isPest(const b2Body* body) const {
-        for (int i = 0; i < kPestCount; ++i) {
-            if (body == pests_[i].body) {
-                return true;
+        return findPest(body) != nullptr;
+    }
+
+    Pest* findPest(const b2Body* body) const {
+        for (Pest& pest : *pests_) {
+            if (body == pest.body) {
+                return &pest;
             }
         }
-        return false;
+        return nullptr;
+    }
+
+    bool isWall(const b2Body* body) const {
+        return body == lowerWall_ || body == upperWall_;
     }
 
     Plant* plants_;
-    const Pest* pests_;
+    std::vector<Pest>* pests_;
+    const b2Body* lowerWall_;
+    const b2Body* upperWall_;
 };
 
 class BeamRayCastCallback final : public b2RayCastCallback {
@@ -233,15 +293,118 @@ void drawBeamSegment(const BeamSegment& beam, float r, float g, float b) {
 }
 
 void drawWeed(const Weed& weed) {
-    const float x = kWeedX * kPixelsPerMeter;
-    const float groundY = kWindowHeight - kPlantBaseY * kPixelsPerMeter;
     const float height = weed.height() * kPixelsPerMeter;
-    gfx::drawBox(x, groundY - height * 0.5f, 4.0f, height, 0.0f,
+    const b2Vec2 root(kWeedRootX, kWeedRootY);
+    const b2Vec2 growthAxis(-std::sin(kWeedAngle), std::cos(kWeedAngle));
+    const b2Vec2 sideAxis(std::cos(kWeedAngle), std::sin(kWeedAngle));
+    const auto toScreen = [](const b2Vec2& point) {
+        return b2Vec2(point.x * kPixelsPerMeter,
+                      kWindowHeight - point.y * kPixelsPerMeter);
+    };
+    const b2Vec2 stemCenter = toScreen(root + (weed.height() * 0.5f) * growthAxis);
+    const b2Vec2 firstLeaf = toScreen(root + (weed.height() * 0.58f) * growthAxis -
+                                      (5.0f / kPixelsPerMeter) * sideAxis);
+    const b2Vec2 secondLeaf = toScreen(root + (weed.height() * 0.78f) * growthAxis +
+                                       (5.0f / kPixelsPerMeter) * sideAxis);
+
+    gfx::drawBox(stemCenter.x, stemCenter.y, 4.0f, height, kWeedAngle,
                  0.22f, 0.42f, 0.12f);
-    gfx::drawBox(x - 5.0f, groundY - height * 0.58f, 11.0f, 4.0f, 0.45f,
+    gfx::drawBox(firstLeaf.x, firstLeaf.y, 11.0f, 4.0f, kWeedAngle + 0.45f,
                  0.18f, 0.55f, 0.12f);
-    gfx::drawBox(x + 5.0f, groundY - height * 0.78f, 11.0f, 4.0f, -0.45f,
+    gfx::drawBox(secondLeaf.x, secondLeaf.y, 11.0f, 4.0f, kWeedAngle - 0.45f,
                  0.18f, 0.55f, 0.12f);
+}
+
+// Find how far the weed can extend before hitting a fixture or the window edge.
+float maximumWeedHeight(const b2World& world, const Weed& weed) {
+    const b2Vec2 root(kWeedRootX, kWeedRootY);
+    const b2Vec2 growthAxis(-std::sin(kWeedAngle), std::cos(kWeedAngle));
+    const b2Vec2 sideAxis(std::cos(kWeedAngle), std::sin(kWeedAngle));
+    float maximumHeight = std::numeric_limits<float>::max();
+
+    const auto limitToWindow = [&maximumHeight](float origin, float direction, float side,
+                                                float minimum, float maximum) {
+        const float sideExtent = kWeedHalfWidth * std::abs(side);
+        if (direction > 0.000001f) {
+            maximumHeight = std::min(maximumHeight,
+                                     (maximum - origin - sideExtent) / direction);
+        } else if (direction < -0.000001f) {
+            maximumHeight = std::min(maximumHeight,
+                                     (origin - minimum - sideExtent) / -direction);
+        } else if (origin - sideExtent < minimum || origin + sideExtent > maximum) {
+            maximumHeight = 0.0f;
+        }
+    };
+    limitToWindow(root.x, growthAxis.x, sideAxis.x, 0.0f,
+                  kWindowWidth / kPixelsPerMeter);
+    limitToWindow(root.y, growthAxis.y, sideAxis.y, 0.0f,
+                  kWindowHeight / kPixelsPerMeter);
+
+    constexpr float tipHalfLength = 0.01f;
+    const float castDistance = std::max(0.0f, maximumHeight - 2.0f * tipHalfLength);
+    if (castDistance == 0.0f) {
+        return maximumHeight;
+    }
+
+    b2PolygonShape weedShape;
+    weedShape.SetAsBox(kWeedHalfWidth, tipHalfLength);
+    b2Transform weedTransform;
+    weedTransform.Set(root + tipHalfLength * growthAxis, kWeedAngle);
+
+    b2ShapeCastInput castInput;
+    castInput.proxyB.Set(&weedShape, 0);
+    castInput.transformB = weedTransform;
+    castInput.translationB = castDistance * growthAxis;
+
+    for (const b2Body* body = world.GetBodyList(); body; body = body->GetNext()) {
+        if (body == weed.body) {
+            continue;
+        }
+        for (const b2Fixture* fixture = body->GetFixtureList(); fixture;
+             fixture = fixture->GetNext()) {
+            if (fixture->IsSensor()) {
+                continue;
+            }
+
+            const b2Shape* obstacleShape = fixture->GetShape();
+            for (int child = 0; child < obstacleShape->GetChildCount(); ++child) {
+                castInput.proxyA.Set(obstacleShape, child);
+                castInput.transformA = body->GetTransform();
+                b2ShapeCastOutput output;
+                if (b2ShapeCast(&output, &castInput)) {
+                    maximumHeight = std::min(maximumHeight,
+                                            2.0f * tipHalfLength +
+                                                    castDistance * output.lambda);
+                }
+            }
+        }
+    }
+    return maximumHeight;
+}
+
+// Keep the weed's light-blocking collider aligned with its visible, capped height.
+void updateWeedCollider(b2World& world, Weed& weed, float maximumHeight) {
+    const float height = std::min(weed.height(), maximumHeight);
+    if (weed.body && std::abs(height - weed.colliderHeight) < 0.001f) {
+        return;
+    }
+
+    const b2Vec2 growthAxis(-std::sin(kWeedAngle), std::cos(kWeedAngle));
+    const b2Vec2 center = b2Vec2(kWeedRootX, kWeedRootY) + (height * 0.5f) * growthAxis;
+    if (!weed.body) {
+        b2BodyDef bodyDef;
+        bodyDef.position = center;
+        bodyDef.angle = kWeedAngle;
+        weed.body = world.CreateBody(&bodyDef);
+    } else {
+        weed.body->SetTransform(center, kWeedAngle);
+        weed.body->DestroyFixture(weed.fixture);
+    }
+
+    b2PolygonShape shape;
+    shape.SetAsBox(kWeedHalfWidth, height * 0.5f);
+    weed.fixture = weed.body->CreateFixture(&shape, 0.0f);
+    weed.colliderHeight = height;
 }
 
 void drawPest(const Pest& pest) {
@@ -317,12 +480,24 @@ bool clipBeamAtObstacles(BeamSegment& beam, const Plant* plants, const Weed& wee
         }
     }
 
+    const b2Vec2 weedCenter = b2Vec2(kWeedRootX, kWeedRootY) +
+                              (weed.height() * 0.5f) *
+                                      b2Vec2(-std::sin(kWeedAngle), std::cos(kWeedAngle));
+    const auto toWeedLocal = [&weedCenter](const b2Vec2& point) {
+        const b2Vec2 relative = point - weedCenter;
+        const float cosine = std::cos(kWeedAngle);
+        const float sine = std::sin(kWeedAngle);
+        return b2Vec2(cosine * relative.x + sine * relative.y,
+                      -sine * relative.x + cosine * relative.y);
+    };
+    const BeamSegment localWeedBeam{toWeedLocal(originalBeam.start),
+                                    toWeedLocal(originalBeam.end)};
     float weedFraction = 0.0f;
-    if (beamEntryFraction(originalBeam,
-                          kWeedX - kWeedHalfWidth - kBeamHalfWidth,
-                          kWeedX + kWeedHalfWidth + kBeamHalfWidth,
-                          kPlantBaseY - kBeamHalfWidth,
-                          kPlantBaseY + weed.height() + kBeamHalfWidth,
+    if (beamEntryFraction(localWeedBeam,
+                          -kWeedHalfWidth - kBeamHalfWidth,
+                          kWeedHalfWidth + kBeamHalfWidth,
+                          -weed.height() * 0.5f - kBeamHalfWidth,
+                          weed.height() * 0.5f + kBeamHalfWidth,
                           weedFraction) && weedFraction < closestFraction) {
         closestFraction = weedFraction;
         closestPlant = -1;
@@ -413,33 +588,59 @@ int main() {
 
         b2World world(b2Vec2(0.0f, -9.81f));
 
-        // The ground and pedestal are static fixtures that give the lens a physical place to rest.
+        // Lift the floor into view so the level has room for both the lower garden and upper stand.
         b2BodyDef groundDef;
-        groundDef.position.Set(12.5f, 0.25f);
+        groundDef.position.Set(12.5f, kGroundTop - 0.25f);
         b2Body* ground = world.CreateBody(&groundDef);
         b2PolygonShape groundShape;
         groundShape.SetAsBox(12.5f, 0.25f);
         ground->CreateFixture(&groundShape, 0.0f);
 
-        // The pedestal's wide foot and upright stem meet directly below the lens pivot.
-        const b2Vec2 pedestalAnchor(12.5f, 2.13f);
-        b2BodyDef pedestalBaseDef;
-        pedestalBaseDef.position.Set(12.5f, 0.68f);
-        b2Body* pedestalBase = world.CreateBody(&pedestalBaseDef);
+        // A two-part central wall leaves a gap for the elevated, upside-down stand.
+        b2BodyDef lowerWallDef;
+        lowerWallDef.position.Set(kCentralWallX, kGroundTop + kLowerWallHeight * 0.5f);
+        b2Body* lowerWall = world.CreateBody(&lowerWallDef);
+        b2PolygonShape lowerWallShape;
+        lowerWallShape.SetAsBox(kCentralWallHalfWidth, kLowerWallHeight * 0.5f);
+        lowerWall->CreateFixture(&lowerWallShape, 0.0f);
+
+        b2BodyDef upperWallDef;
+        const float viewHeight = kWindowHeight / kPixelsPerMeter;
+        upperWallDef.position.Set(kCentralWallX,
+                                  (kUpperWallBottom + viewHeight) * 0.5f);
+        b2Body* upperWall = world.CreateBody(&upperWallDef);
+        b2PolygonShape upperWallShape;
+        upperWallShape.SetAsBox(kCentralWallHalfWidth,
+                                (viewHeight - kUpperWallBottom) * 0.5f);
+        upperWall->CreateFixture(&upperWallShape, 0.0f);
+
+        // The lower stand rises from the floor; the upper stand hangs down from the wall.
+        const b2Vec2 pedestalAnchors[kPedestalCount] = {
+                b2Vec2(3.2f, kGroundTop + 1.63f), b2Vec2(10.4f, 12.4f)};
+        Pedestal pedestals[kPedestalCount]{};
         b2PolygonShape pedestalBaseShape;
         pedestalBaseShape.SetAsBox(0.75f, 0.18f);
-        pedestalBase->CreateFixture(&pedestalBaseShape, 0.0f);
-
-        b2BodyDef pedestalStemDef;
-        pedestalStemDef.position.Set(12.5f, 1.48f);
-        b2Body* pedestalStem = world.CreateBody(&pedestalStemDef);
         b2PolygonShape pedestalStemShape;
         pedestalStemShape.SetAsBox(0.13f, 0.65f);
-        b2FixtureDef pedestalStemFixtureDef;
-        pedestalStemFixtureDef.shape = &pedestalStemShape;
-        pedestalStemFixtureDef.friction = 0.7f;
-        pedestalStemFixtureDef.filter.groupIndex = -1;
-        pedestalStem->CreateFixture(&pedestalStemFixtureDef);
+        for (int i = 0; i < kPedestalCount; ++i) {
+            Pedestal& pedestal = pedestals[i];
+            pedestal.anchor = pedestalAnchors[i];
+            pedestal.inverted = i == 1;
+
+            b2BodyDef baseDef;
+            b2BodyDef stemDef;
+            const float direction = pedestal.inverted ? 1.0f : -1.0f;
+            baseDef.position = pedestal.anchor + b2Vec2(0.0f, direction * 1.45f);
+            stemDef.position = pedestal.anchor + b2Vec2(0.0f, direction * 0.65f);
+            pedestal.base = world.CreateBody(&baseDef);
+            pedestal.base->CreateFixture(&pedestalBaseShape, 0.0f);
+            pedestal.stem = world.CreateBody(&stemDef);
+            b2FixtureDef stemFixtureDef;
+            stemFixtureDef.shape = &pedestalStemShape;
+            stemFixtureDef.friction = 0.7f;
+            stemFixtureDef.filter.groupIndex = -1;
+            pedestal.stem->CreateFixture(&stemFixtureDef);
+        }
 
         // Each lens has independent Box2D joints so either one can be selected and moved.
         b2PolygonShape lensShape;
@@ -449,12 +650,13 @@ int main() {
         lensFixtureDef.density = 1.0f;
         lensFixtureDef.friction = 0.5f;
         lensFixtureDef.filter.groupIndex = -1;
-        const b2Vec2 lensStarts[kLensCount] = {b2Vec2(5.0f, 3.0f), b2Vec2(8.0f, 4.0f)};
+        const float lensAngles[kLensCount] = {-0.35f, 0.35f};
         Lens lenses[kLensCount]{};
         for (int i = 0; i < kLensCount; ++i) {
             b2BodyDef lensDef;
             lensDef.type = b2_dynamicBody;
-            lensDef.position = lensStarts[i];
+            lensDef.position = pedestalAnchors[i];
+            lensDef.angle = lensAngles[i];
             lensDef.angularDamping = 1.5f;
             lenses[i].body = world.CreateBody(&lensDef);
             lenses[i].fixture = lenses[i].body->CreateFixture(&lensFixtureDef);
@@ -465,14 +667,19 @@ int main() {
         Lens* selectedLens = nullptr;
         Lens* draggedLens = nullptr;
 
-        // The stem anchors the lens at its tip; with no joint limits it can rotate continuously.
-        auto attachLensToPedestal = [&](Lens& lens) {
+        // Each lens has its own unrestricted pivot, so both stands remain usable.
+        auto attachLensToPedestal = [&](Lens& lens, int pedestalIndex) {
             b2RevoluteJointDef jointDef;
-            jointDef.Initialize(pedestalStem, lens.body, pedestalAnchor);
+            jointDef.Initialize(pedestals[pedestalIndex].stem, lens.body,
+                                pedestals[pedestalIndex].anchor);
             jointDef.enableMotor = true;
             jointDef.maxMotorTorque = 20.0f;
             lens.pedestalJoint = static_cast<b2RevoluteJoint*>(world.CreateJoint(&jointDef));
+            lens.pedestalIndex = pedestalIndex;
         };
+        for (int i = 0; i < kLensCount; ++i) {
+            attachLensToPedestal(lenses[i], i);
+        }
 
         // Plant sensors track pest contacts; the routed beam is clipped to their visible bounds.
         Plant plants[kPlantCount] = {
@@ -480,6 +687,7 @@ int main() {
                 {kInfectedPlantX, true, 0.0f, 0.0f},
         };
         Weed weed;
+        updateWeedCollider(world, weed, maximumWeedHeight(world, weed));
         const float plantCollisionHeight = kPlantMaxHeight + 0.2f;
         for (Plant& plant : plants) {
             b2BodyDef plantBodyDef;
@@ -498,28 +706,47 @@ int main() {
             plant.body->CreateFixture(&plantFixtureDef);
         }
 
-        // Kinematic pests patrol the garden without falling under gravity.
-        Pest pests[kPestCount] = {{nullptr, 1.0f}, {nullptr, -1.0f}};
-        for (int i = 0; i < kPestCount; ++i) {
+        // Spawn pests across the upper-right area, alternating their travel direction.
+        std::vector<Pest> pests;
+        int pestSpawnIndex = 0;
+        const auto spawnPest = [&]() {
+            const int spawnSlot = pestSpawnIndex % kMaxPestCount;
+            const bool spawnFromLeft = spawnSlot % 2 == 0;
+            Pest pest;
+            pest.direction = spawnFromLeft ? -1.0f : 1.0f;
+
             b2BodyDef pestBodyDef;
-            pestBodyDef.type = b2_kinematicBody;
-            pestBodyDef.position.Set(i == 0 ? 1.0f : 24.0f, kPestY);
-            pestBodyDef.linearVelocity.Set(kPestSpeed * pests[i].direction, 0.0f);
-            pests[i].body = world.CreateBody(&pestBodyDef);
+            pestBodyDef.type = b2_dynamicBody;
+            const float spawnX = 18.5f + spawnSlot * (5.0f / (kMaxPestCount - 1));
+            pestBodyDef.position.Set(spawnX, kPestSpawnY);
+            pestBodyDef.gravityScale = 1.0f;
+            pestBodyDef.fixedRotation = true;
+            pestBodyDef.linearVelocity.Set(kPestSpeed * pest.direction, 0.0f);
+            pest.body = world.CreateBody(&pestBodyDef);
 
             b2CircleShape pestShape;
             pestShape.m_radius = kPestRadius;
             b2FixtureDef pestFixtureDef;
             pestFixtureDef.shape = &pestShape;
-            pests[i].body->CreateFixture(&pestFixtureDef);
+            // Positive density gives Box2D's gravity integration a nonzero mass.
+            pestFixtureDef.density = 1.0f;
+            // Pests in the same negative group pass through each other.
+            pestFixtureDef.filter.groupIndex = -2;
+            pest.body->CreateFixture(&pestFixtureDef);
+            pests.push_back(pest);
+            ++pestSpawnIndex;
+        };
+        for (int i = 0; i < kMaxPestCount; ++i) {
+            spawnPest();
         }
 
-        GardenContactListener contactListener(plants, pests);
+        GardenContactListener contactListener(plants, pests, lowerWall, upperWall);
         world.SetContactListener(&contactListener);
 
         glClearColor(0.72f, 0.84f, 0.75f, 1.0f);
         double previousTime = glfwGetTime();
         float accumulator = 0.0f;
+        float pestSpawnTimer = 0.0f;
         bool mouseWasDown = false;
         bool beamModeKeyWasDown = false;
         bool uvMode = false;
@@ -538,6 +765,17 @@ int main() {
             const float frameTime = std::min(static_cast<float>(now - previousTime), 0.05f);
             previousTime = now;
 
+            // Refill a vacancy after a short delay without exceeding the population cap.
+            if (pests.size() < kMaxPestCount) {
+                pestSpawnTimer += frameTime;
+                if (pestSpawnTimer >= kPestSpawnInterval) {
+                    spawnPest();
+                    pestSpawnTimer = 0.0f;
+                }
+            } else {
+                pestSpawnTimer = 0.0f;
+            }
+
             double mouseX = 0.0;
             double mouseY = 0.0;
             window.getCursorPosition(mouseX, mouseY);
@@ -555,6 +793,7 @@ int main() {
                     if (lens.pedestalJoint) {
                         world.DestroyJoint(lens.pedestalJoint);
                         lens.pedestalJoint = nullptr;
+                        lens.pedestalIndex = -1;
                     }
 
                     b2MouseJointDef dragDef;
@@ -578,20 +817,24 @@ int main() {
                 releasedLens->dragJoint = nullptr;
                 draggedLens = nullptr;
 
-                bool pedestalOccupied = false;
-                for (const Lens& lens : lenses) {
-                    pedestalOccupied = pedestalOccupied ||
-                                       (&lens != releasedLens && lens.pedestalJoint);
-                }
+                // Releasing near an empty stand attaches the lens to that rotating pivot.
+                for (int i = 0; i < kPedestalCount; ++i) {
+                    bool pedestalOccupied = false;
+                    for (const Lens& lens : lenses) {
+                        pedestalOccupied = pedestalOccupied ||
+                                           (&lens != releasedLens && lens.pedestalIndex == i);
+                    }
+                    if (pedestalOccupied ||
+                        (releasedLens->body->GetPosition() - pedestals[i].anchor).Length() >= 1.0f) {
+                        continue;
+                    }
 
-                // Releasing near an empty stand fixes the lens at its rotating pivot.
-                if (!pedestalOccupied &&
-                    (releasedLens->body->GetPosition() - pedestalAnchor).Length() < 1.0f) {
                     const float angle = releasedLens->body->GetAngle();
-                    releasedLens->body->SetTransform(pedestalAnchor, angle);
+                    releasedLens->body->SetTransform(pedestals[i].anchor, angle);
                     releasedLens->body->SetLinearVelocity(b2Vec2_zero);
                     releasedLens->body->SetAngularVelocity(0.0f);
-                    attachLensToPedestal(*releasedLens);
+                    attachLensToPedestal(*releasedLens, i);
+                    break;
                 }
             }
             mouseWasDown = mouseDown;
@@ -615,13 +858,19 @@ int main() {
                 if (!pest.body) {
                     continue;
                 }
-                const float x = pest.body->GetPosition().x;
-                if ((x <= kPestMinX && pest.direction < 0.0f) ||
-                    (x >= kPestMaxX && pest.direction > 0.0f)) {
+                const b2Vec2 position = pest.body->GetPosition();
+                const float leftWindowEdge = kPestRadius;
+                const float rightWindowEdge = kWindowWidth / kPixelsPerMeter - kPestRadius;
+                if ((position.x <= leftWindowEdge && pest.direction < 0.0f) ||
+                    (position.x >= rightWindowEdge && pest.direction > 0.0f)) {
                     pest.direction *= -1.0f;
-                    pest.body->SetLinearVelocity(
-                            b2Vec2(kPestSpeed * pest.direction, 0.0f));
+                    b2Vec2 clampedPosition = position;
+                    clampedPosition.x = std::clamp(position.x, leftWindowEdge, rightWindowEdge);
+                    pest.body->SetTransform(clampedPosition, pest.body->GetAngle());
                 }
+                const float verticalSpeed = pest.body->GetLinearVelocity().y;
+                pest.body->SetLinearVelocity(
+                        b2Vec2(kPestSpeed * pest.direction, verticalSpeed));
             }
 
             accumulator += frameTime;
@@ -639,7 +888,7 @@ int main() {
             }
 
             // Trace after stepping so reflection follows the lens's latest position and angle.
-            BeamPath beam = traceBeam(world, pedestalAnchor, lenses, kLensCount);
+            BeamPath beam = traceBeam(world, pedestals[0].anchor, lenses, kLensCount);
             bool plantInBeam[2] = {false, false};
             bool weedInBeam = false;
             for (int i = 0; i < beam.segmentCount; ++i) {
@@ -664,13 +913,19 @@ int main() {
                     }
                 }
             }
+            std::erase_if(pests, [](const Pest& pest) { return !pest.body; });
 
-            // The single weed grows linearly under sunlight and blocks either beam mode.
+            // The single weed grows under sunlight, stopping at its nearest boundary.
+            const float maxWeedHeight = maximumWeedHeight(world, weed);
             if (weedInBeam && !uvMode) {
-                weed.growthMeters += frameTime *
-                                    (kPlantMaxHeight - kPlantStartingHeight) /
-                                    kPlantGrowthSeconds;
+                const float growthRate = (kPlantMaxHeight - kPlantStartingHeight) /
+                                         (kPlantGrowthSeconds * 0.3f);
+                const float maximumGrowth = std::max(0.0f, maxWeedHeight -
+                                                              kWeedStartingHeight);
+                weed.growthMeters = std::min(weed.growthMeters + frameTime * growthRate,
+                                             maximumGrowth);
             }
+            updateWeedCollider(world, weed, maxWeedHeight);
 
             // Growth advances linearly; destroyed plants no longer grow or cure.
             for (int i = 0; i < kPlantCount; ++i) {
@@ -697,18 +952,14 @@ int main() {
                 }
             }
             std::string title =
-                    "SUNSHINE | Drag either lens; A/D rotate mounted lens; Space: sun/UV | L " +
+                    "SUNSHINE | Two stands; drag lens; A/D rotate; Space: sun/UV | L " +
                     std::to_string(static_cast<int>(plants[0].growth * 100.0f)) + "% R " +
                     std::to_string(static_cast<int>(plants[1].growth * 100.0f)) +
                     "% | Healthy " + std::to_string(healthyPlants) + "/2 | UV " +
                     std::to_string(static_cast<int>(plants[1].cure * 100.0f)) + "% | HP " +
                     std::to_string(plants[0].health) + "/" +
                     std::to_string(plants[1].health) + " | Pests ";
-            int livingPestCount = 0;
-            for (const Pest& pest : pests) {
-                livingPestCount += pest.body != nullptr;
-            }
-            title += std::to_string(livingPestCount);
+            title += std::to_string(pests.size());
             if (gardenDestroyed) {
                 title += " | LOSE: garden destroyed";
             }
@@ -717,8 +968,14 @@ int main() {
             glClearColor(0.72f, 0.84f, 0.75f, 1.0f);
             glClear(GL_COLOR_BUFFER_BIT);
             drawBody(ground, 12.5f, 0.25f, 0.35f, 0.48f, 0.30f);
-            drawBody(pedestalBase, 0.75f, 0.18f, 0.48f, 0.34f, 0.20f);
-            drawBody(pedestalStem, 0.13f, 0.65f, 0.48f, 0.34f, 0.20f);
+            drawBody(lowerWall, kCentralWallHalfWidth, kLowerWallHeight * 0.5f,
+                     0.22f, 0.25f, 0.28f);
+            drawBody(upperWall, kCentralWallHalfWidth,
+                     (viewHeight - kUpperWallBottom) * 0.5f, 0.22f, 0.25f, 0.28f);
+            for (const Pedestal& pedestal : pedestals) {
+                drawBody(pedestal.base, 0.75f, 0.18f, 0.48f, 0.34f, 0.20f);
+                drawBody(pedestal.stem, 0.13f, 0.65f, 0.48f, 0.34f, 0.20f);
+            }
             const float beamRed = uvMode ? 0.76f : 1.0f;
             const float beamGreen = uvMode ? 0.32f : 0.88f;
             for (int i = 0; i < beam.segmentCount; ++i) {
@@ -745,9 +1002,11 @@ int main() {
                          lensControlled ? 1.0f : 0.25f,
                          lensControlled ? 0.75f : 0.8f, 0.95f);
             }
-            gfx::drawBox(pedestalAnchor.x * kPixelsPerMeter,
-                         kWindowHeight - pedestalAnchor.y * kPixelsPerMeter,
-                         8.0f, 8.0f, 0.0f, 1.0f, 0.82f, 0.25f);
+            for (const Pedestal& pedestal : pedestals) {
+                gfx::drawBox(pedestal.anchor.x * kPixelsPerMeter,
+                             kWindowHeight - pedestal.anchor.y * kPixelsPerMeter,
+                             8.0f, 8.0f, 0.0f, 1.0f, 0.82f, 0.25f);
+            }
 
             window.swapBuffers();
             window.pollEvents();
