@@ -1,3 +1,4 @@
+#include "core/asset_manager.h"
 #include "core/object_manager.h"
 #include "core/scene_manager.h"
 
@@ -57,13 +58,41 @@ void testObjectManagement() {
     gfx::ObjectManager<int> objects;
     objects.create(3);
     objects.add(5);
+    objects.add(8);
     objects.removeIf([](int value) { return value == 3; });
-    if (objects.size() != 1 || objects[0] != 5) {
+    if (objects.size() != 2 || objects[0] != 5 || objects[1] != 8) {
         throw std::runtime_error("Object removal did not preserve the remaining object");
+    }
+    int& stable = objects[0];
+    objects.add(13);
+    if (&stable != &objects[0] || stable != 5) {
+        throw std::runtime_error("Adding an object invalidated existing object references");
+    }
+    int updateCount = 0;
+    objects.updateAll(0.25f, [&updateCount](int& value, float deltaTime) {
+        value += static_cast<int>(deltaTime * 4.0f);
+        ++updateCount;
+    });
+    if (updateCount != 3 || objects[0] != 6 || objects[1] != 9 || objects[2] != 14) {
+        throw std::runtime_error("Object manager did not update each object with frame time");
     }
     objects.clear();
     if (!objects.empty()) {
         throw std::runtime_error("Object manager did not clear its owned objects");
+    }
+}
+
+void testTextAssetManagement() {
+    gfx::AssetManager assets;
+    const std::string& vertexShader = assets.loadText("assets/shaders/box.vert");
+    const std::string& cachedShader = assets.loadText("assets/shaders/box.vert");
+    if (&vertexShader != &cachedShader || vertexShader.find("#version 330 core") == std::string::npos ||
+        assets.size() != 1) {
+        throw std::runtime_error("Text assets were not loaded and cached correctly");
+    }
+    assets.clear();
+    if (assets.size() != 0) {
+        throw std::runtime_error("Asset manager did not release its cached resources");
     }
 }
 
@@ -82,5 +111,6 @@ void testRejectsNullScene() {
 int main() {
     testSceneTransitions();
     testObjectManagement();
+    testTextAssetManagement();
     testRejectsNullScene();
 }

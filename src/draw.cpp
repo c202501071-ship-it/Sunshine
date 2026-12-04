@@ -8,30 +8,12 @@
 #include <string>
 #include <vector>
 
+#include "core/asset_manager.h"
+
 namespace {
 
-constexpr const char* kVertexShaderSource = R"(#version 330 core
-layout (location = 0) in vec2 aPos;
-uniform vec2 uScreen;
-uniform vec2 uCenter;
-uniform vec2 uSize;
-uniform float uAngle;
-void main() {
-    vec2 local = aPos * uSize;
-    float c = cos(uAngle);
-    float s = sin(uAngle);
-    vec2 pixel = uCenter + vec2(c * local.x - s * local.y, s * local.x + c * local.y);
-    gl_Position = vec4(pixel.x / uScreen.x * 2.0 - 1.0, 1.0 - pixel.y / uScreen.y * 2.0, 0.0, 1.0);
-}
-)";
-
-constexpr const char* kFragmentShaderSource = R"(#version 330 core
-out vec4 FragColor;
-uniform vec3 uColor;
-void main() { FragColor = vec4(uColor, 1.0); }
-)";
-
 struct BoxRenderer {
+    gfx::AssetManager assets;
     GLuint program = 0;
     GLuint vao = 0;
     GLuint vbo = 0;
@@ -140,7 +122,9 @@ GLuint createProgram(const char* vertexSource, const char* fragmentSource) {
 namespace gfx {
 
 void initDraw(int screenWidth, int screenHeight) {
-    gRenderer.program = createProgram(kVertexShaderSource, kFragmentShaderSource);
+    const std::string& vertexSource = gRenderer.assets.loadText("assets/shaders/box.vert");
+    const std::string& fragmentSource = gRenderer.assets.loadText("assets/shaders/solid.frag");
+    gRenderer.program = createProgram(vertexSource.c_str(), fragmentSource.c_str());
     gRenderer.centerLoc = glGetUniformLocation(gRenderer.program, "uCenter");
     gRenderer.sizeLoc = glGetUniformLocation(gRenderer.program, "uSize");
     gRenderer.angleLoc = glGetUniformLocation(gRenderer.program, "uAngle");

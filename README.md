@@ -18,15 +18,16 @@ In CLion, open this directory as a CMake project and run the `SUNSHINE` target.
 
 ```text
 SUNSHINE (src/main.cpp)
-    -> sunshine_game (garden rules, levels, beam and garden rendering)
+    -> sunshine_game (title/garden scenes, garden systems, levels and rendering)
         -> sunshine_engine (application loop, scenes, objects, window, input and drawing API)
         -> Box2D (physics simulation and collision detection)
 ```
 
 - `sunshine_engine` is a CMake library. `gfx::Application` owns GLFW initialization, window lifetime, input polling, frame timing, drawing initialization, and buffer presentation. `gfx::Window` provides typed key and mouse input without exposing GLFW key codes to game code. The drawing API keeps OpenGL calls behind `gfx` functions.
-- `gfx::Scene` defines enter, update, render, and exit lifecycle hooks. `gfx::SceneManager` owns the active scene and applies requested transitions after updates; SUNSHINE uses it to move from the title scene into the garden scene.
-- `gfx::ObjectManager<T>` owns a typed collection of runtime objects and centralizes creation, removal, and clearing. SUNSHINE uses it for lenses, pedestals, plants, pests, and weeds, while keeping their domain-specific physics and rendering in the game layer.
-- `sunshine_game` contains garden-specific gameplay and level definitions. `GameState` handles play, win, and loss flow; each `LevelDefinition` describes a level, and the level-loading routine rebuilds the Box2D world for starts, restarts, and progression. `GardenContactListener` implements Box2D contact callbacks for garden interactions.
+- `gfx::Scene` defines enter, update, render, and exit lifecycle hooks. `gfx::SceneManager` owns the active scene and applies requested transitions after updates. The game has distinct `TitleScene` and `GardenScene` implementations.
+- `gfx::ObjectManager<T>` owns typed runtime objects at stable addresses and centralizes creation, per-frame callback updates, removal, and clearing. SUNSHINE uses it for lenses, pedestals, plants, pests, weeds, and clouds; Box2D body destruction remains coordinated by the garden session.
+- `gfx::AssetManager` loads and caches text resources. The engine renderer uses it to load its GLSL shaders from `assets/shaders/`; CMake copies these resources beside the build output.
+- `sunshine_game` contains garden-specific gameplay and level definitions. `GardenScene` owns a `GardenSession`, which manages the Box2D world, gameplay state, rendering, and level rebuilds. `garden_systems` holds focused plant, weed, pest, and cloud simulation operations; `GardenContactListener` implements game-specific Box2D callbacks.
 - Physics is stepped at a fixed 1/60-second interval with a capped frame delta. The game uses Box2D bodies, joints, sensors, collision filters, contact callbacks, and raycasts.
 
 ## Engine systems and current scope
@@ -37,21 +38,22 @@ SUNSHINE (src/main.cpp)
 | Window and input | RAII-managed GLFW window with typed game-facing input. |
 | Rendering | Project-owned OpenGL drawing and bitmap text API; garden-specific scene drawing remains in the game target. |
 | Physics and collision | Vendored Box2D library used by the garden game for bodies, joints, contacts, and raycasts. |
-| Scenes and states | Engine-owned scene lifecycle and deferred scene transitions; garden win/loss remain states within the gameplay scene. |
-| Object management | Engine-owned typed object collections used for garden entity creation, iteration, removal, and reset. |
-| Assets | No external asset loader; the current visuals and bitmap font are generated procedurally. |
-| Audio | Not implemented. |
+| Scenes and states | Engine-owned scene lifecycle and deferred transitions; title selection is isolated in `TitleScene`, while garden win/loss remain states within gameplay. |
+| Object management | Engine-owned typed collections with stable addresses; game code coordinates related Box2D body/joint lifetimes. |
+| Assets | Engine text-asset loading and caching for external GLSL shaders; garden art and bitmap font remain procedural, with no unused image-texture loader. |
+| Audio | Not implemented; the current GLFW/OpenGL setup does not provide an audio backend. |
 
-The engine/game boundary is an ongoing foundation, not a claim that every guideline system is complete. Asset loading is not present because all current visuals and text are procedural; audio is intentionally excluded from this project pass.
+The engine/game boundary separates reusable runtime services from garden rules and content. Asset management currently covers the renderer's shader resources; image and font files are unnecessary for the procedural art. Audio is not implemented.
 
 ## OOP examples
 
 - `gfx::Application` composes and owns the GLFW context and window, and coordinates their lifecycle.
+- `gfx::AssetManager` encapsulates file loading and caching for renderer shader resources.
 - `gfx::Window` encapsulates the native window handle and exposes a smaller platform-facing API.
-- `GardenContactListener` derives from Box2D's contact-listener interface and overrides contact behavior for this game.
+- `TitleScene` and `GardenScene` implement the engine lifecycle for level selection and gameplay; `GardenContactListener` derives from Box2D's contact-listener interface for game-specific contact behavior.
 - Level definitions and runtime entities are composed from focused data types; game-specific behavior is kept out of the reusable engine target.
 
-GLFW/OpenGL provide low-level windowing and graphics services; Box2D provides the physics solver. The project-owned engine layer supplies the application lifecycle, typed input/window wrapper, and drawing API, while SUNSHINE supplies the puzzle rules and content.
+The engine owns reusable application, window/input, drawing, scene-lifecycle, and typed object-collection services. SUNSHINE owns its scenes, garden session and systems, puzzle rules, levels, and renderer; it continues to use Box2D directly for game-specific physics. The garden session rebuilds level bodies and centralizes entity cleanup after physics stepping.
 
 ## Sustainable Development Goal connection
 

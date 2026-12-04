@@ -7,6 +7,14 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
+file(GLOB_RECURSE SUNSHINE_ASSET_FILES CONFIGURE_DEPENDS
+        "${CMAKE_CURRENT_SOURCE_DIR}/assets/*")
+add_custom_target(sunshine_assets ALL
+        COMMAND ${CMAKE_COMMAND} -E copy_directory
+                "${CMAKE_CURRENT_SOURCE_DIR}/assets" "${CMAKE_BINARY_DIR}/assets"
+        DEPENDS ${SUNSHINE_ASSET_FILES}
+        VERBATIM)
+
 find_package(glfw3 3.3 REQUIRED)
 find_package(OpenGL REQUIRED)
 
@@ -30,7 +38,9 @@ target_link_libraries(sunshine_engine PRIVATE glfw OpenGL::GL)
 add_library(sunshine_game STATIC
         src/game/beam.cpp
         src/game/garden_game.cpp
+        src/game/garden_systems.cpp
         src/game/level.cpp
+        src/game/title_scene.cpp
         src/render/garden_renderer.cpp
 )
 target_include_directories(sunshine_game PUBLIC include src)
@@ -38,6 +48,7 @@ target_link_libraries(sunshine_game PUBLIC sunshine_engine box2d)
 
 add_executable(SUNSHINE src/main.cpp)
 target_link_libraries(SUNSHINE PRIVATE sunshine_game)
+add_dependencies(SUNSHINE sunshine_assets)
 
 if(BUILD_TESTING)
     add_executable(engine_lifecycle_test
@@ -45,6 +56,7 @@ if(BUILD_TESTING)
             src/core/scene_manager.cpp
     )
     target_include_directories(engine_lifecycle_test PRIVATE src)
+    add_dependencies(engine_lifecycle_test sunshine_assets)
     add_test(NAME engine_lifecycle_test COMMAND engine_lifecycle_test)
 
     add_executable(garden_level_test
