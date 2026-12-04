@@ -188,22 +188,30 @@ void drawTitleScreen(float groundTop, const std::string& levelName,
     gfx::drawText("SUNSHINE", 280.0f, 115.0f, 5.0f, 1.0f, 0.88f, 0.28f);
     gfx::drawText("A PHYSICS LIGHT-ROUTING PUZZLE", 164.0f, 190.0f, 2.0f,
                   0.86f, 0.94f, 0.84f);
-    gfx::drawText(levelName + "  " + std::to_string(levelIndex + 1) + "/" +
-                          std::to_string(levelCount),
-                  300.0f, 220.0f, 2.0f, 1.0f, 0.88f, 0.28f);
-    gfx::drawText("DRAG LENSES TO PLACE THEM ON THE STANDS", 140.0f, 250.0f, 2.0f,
+    const std::string selectedLevel = levelName + "  " + std::to_string(levelIndex + 1) + "/" +
+                                      std::to_string(levelCount);
+    const float selectedLevelX = 400.0f - static_cast<float>(selectedLevel.size()) * 6.0f;
+    gfx::drawBox(140.0f, 228.0f, 112.0f, 38.0f, 0.0f, 0.25f, 0.39f, 0.28f);
+    gfx::drawBox(660.0f, 228.0f, 112.0f, 38.0f, 0.0f, 0.25f, 0.39f, 0.28f);
+    gfx::drawText("PREV", 116.0f, 221.0f, 2.0f, 0.95f, 0.97f, 0.90f);
+    gfx::drawText("NEXT", 636.0f, 221.0f, 2.0f, 0.95f, 0.97f, 0.90f);
+    gfx::drawText(selectedLevel, selectedLevelX, 221.0f, 2.0f, 1.0f, 0.88f, 0.28f);
+    gfx::drawText("USE LEFT/RIGHT OR CLICK THE ARROWS TO SELECT", 166.0f, 253.0f, 2.0f,
                   0.86f, 0.94f, 0.84f);
-    gfx::drawText("CLICK A LENS THEN USE A/D OR ARROWS TO ROTATE", 116.0f, 290.0f, 2.0f,
+    gfx::drawText("DRAG LENSES TO PLACE THEM ON THE STANDS", 140.0f, 283.0f, 2.0f,
                   0.86f, 0.94f, 0.84f);
-    gfx::drawText("SPACE SWITCHES BETWEEN SUNLIGHT AND UV", 164.0f, 330.0f, 2.0f,
+    gfx::drawText("CLICK A LENS THEN USE A/D OR ARROWS TO ROTATE", 116.0f, 315.0f, 2.0f,
                   0.86f, 0.94f, 0.84f);
-    gfx::drawText("GROW EVERY PLANT AND CURE THE INFECTED ONE", 140.0f, 370.0f, 2.0f,
+    gfx::drawText("SPACE SWITCHES BETWEEN SUNLIGHT AND UV", 164.0f, 347.0f, 2.0f,
                   0.86f, 0.94f, 0.84f);
-    gfx::drawText("AVOID PESTS TO PROTECT YOUR PLANTS", 140.0f, 410.0f, 2.0f,
+    gfx::drawText("GROW EVERY PLANT AND CURE THE INFECTED ONE", 140.0f, 379.0f, 2.0f,
                   0.86f, 0.94f, 0.84f);
-    gfx::drawText("R RESTARTS  |  ESC QUITS", 262.0f, 445.0f, 2.0f,
+    gfx::drawText("AVOID PESTS TO PROTECT YOUR PLANTS", 140.0f, 411.0f, 2.0f,
                   0.86f, 0.94f, 0.84f);
-    gfx::drawText("LEFT CLICK TO START", 286.0f, 485.0f, 2.0f, 1.0f, 0.88f, 0.28f);
+    gfx::drawText("ENTER OR CLICK START  |  R RESTARTS  |  ESC QUITS", 100.0f, 443.0f, 2.0f,
+                  0.86f, 0.94f, 0.84f);
+    gfx::drawBox(400.0f, 510.0f, 260.0f, 42.0f, 0.0f, 0.43f, 0.38f, 0.14f);
+    gfx::drawText("START GAME", 340.0f, 503.0f, 2.0f, 1.0f, 0.88f, 0.28f);
 }
 
 void drawHud(const std::string& levelName, const std::vector<Plant>& plants,
@@ -243,18 +251,26 @@ void drawResultOverlay(GameState state, const std::string& reason, bool canAdvan
 }
 
 void drawGardenScene(const LevelDefinition& level, const b2Body* lowerWall,
-                     const b2Body* upperWall, const std::vector<Pedestal>& pedestals,
+                     const b2Body* upperWall, const std::vector<b2Body*>& terrainBodies,
+                     const std::vector<Pedestal>& pedestals,
                      const std::vector<Lens>& lenses, const std::vector<Plant>& plants,
-                     const std::vector<Pest>& pests, const Weed& weed, const BeamPath& beam,
+                     const std::vector<Pest>& pests, const std::vector<Weed>& weeds,
+                     const BeamPath& beam,
                      const Lens* selectedLens, GameState state,
                      const std::string& terminalReason, int curedPlants, bool uvMode,
                      std::size_t levelIndex, std::size_t levelCount) {
     drawGardenBackdrop(level.groundTop);
     const float viewHeight = kWindowHeight / kPixelsPerMeter;
-    drawBody(lowerWall, level.centralWallHalfWidth, level.lowerWallHeight * 0.5f,
-             0.22f, 0.25f, 0.28f);
-    drawBody(upperWall, level.centralWallHalfWidth,
-             (viewHeight - level.upperWallBottom) * 0.5f, 0.22f, 0.25f, 0.28f);
+    if (level.hasCentralWall) {
+        drawBody(lowerWall, level.centralWallHalfWidth, level.lowerWallHeight * 0.5f,
+                 0.22f, 0.25f, 0.28f);
+        drawBody(upperWall, level.centralWallHalfWidth,
+                 (viewHeight - level.upperWallBottom) * 0.5f, 0.22f, 0.25f, 0.28f);
+    }
+    for (std::size_t i = 0; i < terrainBodies.size(); ++i) {
+        drawBody(terrainBodies[i], level.terrain[i].halfSize.x,
+                 level.terrain[i].halfSize.y, 0.34f, 0.29f, 0.20f);
+    }
     for (const Pedestal& pedestal : pedestals) {
         drawBody(pedestal.base, 0.75f, 0.18f, 0.48f, 0.34f, 0.20f);
         drawBody(pedestal.stem, 0.13f, 0.65f, 0.48f, 0.34f, 0.20f);
@@ -265,7 +281,9 @@ void drawGardenScene(const LevelDefinition& level, const b2Body* lowerWall,
     for (const BeamSegment& segment : beam.segments) {
         drawBeamSegment(segment, beamRed, beamGreen, 1.0f);
     }
-    drawWeed(weed);
+    for (const Weed& weed : weeds) {
+        drawWeed(weed);
+    }
     for (const Plant& plant : plants) {
         drawPlant(plant);
     }

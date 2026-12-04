@@ -1,54 +1,51 @@
 #include "level.h"
 
-#include <utility>
-
 namespace game {
-namespace {
-
-constexpr float kGroundTop = 2.75f;
-constexpr float kPiOverTwo = 1.5707963f;
-
-LevelDefinition makeLevel(std::string name, float wallX, float wallHalfWidth,
-                          float lowerWallHeight, float upperWallBottom,
-                          b2Vec2 lowerPedestal, b2Vec2 upperPedestal,
-                          float healthyPlantX, float infectedPlantX,
-                          b2Vec2 weedRoot) {
-    return {
-            std::move(name),
-            kGroundTop,
-            wallX,
-            wallHalfWidth,
-            lowerWallHeight,
-            upperWallBottom,
-            {{lowerPedestal, false}, {upperPedestal, true}},
-            {{lowerPedestal, -0.35f, 0}, {upperPedestal, 0.35f, 1}},
-            {{healthyPlantX, false}, {infectedPlantX, true}},
-            weedRoot,
-            kPiOverTwo,
-            0,
-    };
-}
-
-}  // namespace
 
 const std::vector<LevelDefinition>& levelDefinitions() {
-    // Keep layouts here so new levels only add data, not another gameplay implementation.
+    constexpr float groundTop = 2.75f;
+    constexpr float sideWeedAngle = 1.5707963f;
+    constexpr float oppositeSideWeedAngle = -1.5707963f;
+    constexpr float diagonalPlatformAngle = 0.36f;
+
+    // Each layout changes its traversal route, available optics, targets, and hazard entry.
     static const std::vector<LevelDefinition> levels = {
-            makeLevel("Garden 1", 10.4f, 0.45f, 6.6f, 14.15f,
-                      b2Vec2(3.2f, 4.38f), b2Vec2(10.4f, 12.4f),
-                      6.0f, 17.5f, b2Vec2(25.0f, 15.5f)),
-            makeLevel("Garden 2", 11.5f, 0.55f, 7.2f, 13.8f,
-                      b2Vec2(4.0f, 4.45f), b2Vec2(11.5f, 12.0f),
-                      7.0f, 18.5f, b2Vec2(24.8f, 15.0f)),
-            makeLevel("Garden 3", 9.2f, 0.40f, 5.8f, 14.5f,
-                      b2Vec2(2.8f, 4.8f), b2Vec2(9.2f, 12.6f),
-                      5.6f, 17.0f, b2Vec2(24.8f, 16.0f)),
-            makeLevel("Garden 4", 12.0f, 0.60f, 7.4f, 13.6f,
-                      b2Vec2(4.5f, 4.1f), b2Vec2(12.0f, 11.8f),
-                      7.2f, 19.0f, b2Vec2(24.8f, 14.8f)),
-            makeLevel("Garden 5", 8.8f, 0.50f, 6.2f, 14.2f,
-                      b2Vec2(3.5f, 4.4f), b2Vec2(8.8f, 12.3f),
-                      5.4f, 17.8f, b2Vec2(24.8f, 15.8f)),
+            // Three mirrors guide sunlight from the left shelf, across the gap, and to the floor.
+            {"Garden 1 - The Threefold Path", groundTop, 12.5f, 0.5f, 7.0f, 14.2f,
+             {{{3.7f, 7.15f}, {3.7f, 0.28f}},
+              {{21.3f, 7.15f}, {3.7f, 0.28f}},
+              {{12.5f, 10.15f}, {2.6f, 0.35f}}},
+             {{{3.125f, 9.06f}, false}, {{22.0f, 9.06f}, false},
+              {{12.5f, 4.38f}, false}},
+             {{{3.125f, 9.06f}, -0.7853982f, 0},
+              {{22.0f, 9.06f}, -1.266f, 1},
+              {{12.5f, 4.38f}, -1.266f, 2}},
+             {{1.5f, 7.43f, false}, {19.4f, 7.43f, true},
+              {23.5f, groundTop, false}},
+             {}, 0, 17.0f, 23.5f, 18.45f, false, kPestSpawnInterval, false},
+            // This original opening layout now follows the new tutorial level.
+            {"Garden 2 - The Split Garden", groundTop, 10.4f, 0.45f, 6.6f, 14.15f, {},
+             {{{3.2f, 4.38f}, false}, {{10.4f, 12.4f}, true}},
+             {{{3.2f, 4.38f}, -0.35f, 0}, {{10.4f, 12.4f}, 0.35f, 1}},
+             {{6.0f, groundTop, false}, {17.5f, groundTop, true}},
+             {{{25.0f, 15.5f}, sideWeedAngle}}, 0, 18.5f, 23.5f, 18.45f},
+            // The Lightwell keeps its shelf maze and faster pest pressure as Garden 3.
+            {"Garden 3 - The Lightwell", 3.75f, 11.0f, 0.5f, 7.0f, 14.2f,
+             {{{13.55f, 10.72f}, {6.45f, 0.38f}},
+              {{4.45f, 6.2f}, {3.15f, 0.35f}},
+              {{22.3f, 9.92f}, {2.95f, 0.38f}, diagonalPlatformAngle}},
+             {{{12.5f, 14.5f}, false}, {{1.61f, 14.5f}, false, -1.5707963f},
+              {{23.39f, 8.0f}, false, 1.5707963f}, {{10.1f, 5.38f}, false}},
+             {{{12.5f, 14.5f}, 0.0f, 0},
+              {{1.61f, 14.5f}, 1.5707963f, 1},
+              {{23.39f, 8.0f}, 1.5707963f, 2},
+              {{10.1f, 5.38f}, 0.0f, 3}},
+             {{12.6f, 11.1f, true}, {4.5f, 6.55f, false},
+              {20.5f, 3.75f, false}},
+             {{{0.0f, 8.5f}, oppositeSideWeedAngle},
+              {{15.5f, 11.1f}, 0.0f},
+              {{19.3f, 3.75f}, 0.0f}},
+             0, 17.5f, 22.5f, 12.4f, false, 0.75f},
     };
     return levels;
 }

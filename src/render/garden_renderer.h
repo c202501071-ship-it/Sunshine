@@ -23,9 +23,11 @@ void drawHud(const std::string& levelName, const std::vector<Plant>& plants,
              std::size_t levelCount);
 void drawResultOverlay(GameState state, const std::string& reason, bool canAdvance);
 void drawGardenScene(const LevelDefinition& level, const b2Body* lowerWall,
-                     const b2Body* upperWall, const std::vector<Pedestal>& pedestals,
+                     const b2Body* upperWall, const std::vector<b2Body*>& terrainBodies,
+                     const std::vector<Pedestal>& pedestals,
                      const std::vector<Lens>& lenses, const std::vector<Plant>& plants,
-                     const std::vector<Pest>& pests, const Weed& weed, const BeamPath& beam,
+                     const std::vector<Pest>& pests, const std::vector<Weed>& weeds,
+                     const BeamPath& beam,
                      const Lens* selectedLens, GameState state,
                      const std::string& terminalReason, int curedPlants, bool uvMode,
                      std::size_t levelIndex, std::size_t levelCount);

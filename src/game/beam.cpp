@@ -122,13 +122,14 @@ BeamPath traceBeam(const b2World& world, const b2Vec2& target,
 }
 
 bool clipBeamAtObstacles(BeamSegment& beam, const std::vector<Plant>& plants,
-                         const Weed& weed, std::vector<unsigned char>& plantInBeam,
-                         bool& weedInBeam) {
+                         const std::vector<Weed>& weeds,
+                         std::vector<unsigned char>& plantInBeam,
+                         std::vector<unsigned char>& weedInBeam) {
     const BeamSegment originalBeam = beam;
     const b2Vec2 direction = originalBeam.end - originalBeam.start;
     float closestFraction = 2.0f;
     int closestPlant = -1;
-    bool closestIsWeed = false;
+    int closestWeed = -1;
 
     for (std::size_t i = 0; i < plants.size(); ++i) {
         if (plants[i].health == 0) {
@@ -147,40 +148,43 @@ bool clipBeamAtObstacles(BeamSegment& beam, const std::vector<Plant>& plants,
         if (fraction < closestFraction) {
             closestFraction = fraction;
             closestPlant = static_cast<int>(i);
-            closestIsWeed = false;
+            closestWeed = -1;
         }
     }
 
-    const b2Vec2 weedCenter = weed.root +
-                              (weed.height() * 0.5f) *
-                                      b2Vec2(-std::sin(weed.angle), std::cos(weed.angle));
-    const auto toWeedLocal = [&weedCenter, angle = weed.angle](const b2Vec2& point) {
-        const b2Vec2 relative = point - weedCenter;
-        const float cosine = std::cos(angle);
-        const float sine = std::sin(angle);
-        return b2Vec2(cosine * relative.x + sine * relative.y,
-                      -sine * relative.x + cosine * relative.y);
-    };
-    const BeamSegment localWeedBeam{toWeedLocal(originalBeam.start),
-                                    toWeedLocal(originalBeam.end)};
-    float weedFraction = 0.0f;
-    if (beamEntryFraction(localWeedBeam,
-                          -kWeedHalfWidth - kBeamHalfWidth,
-                          kWeedHalfWidth + kBeamHalfWidth,
-                          -weed.height() * 0.5f - kBeamHalfWidth,
-                          weed.height() * 0.5f + kBeamHalfWidth,
-                          weedFraction) && weedFraction < closestFraction) {
-        closestFraction = weedFraction;
-        closestPlant = -1;
-        closestIsWeed = true;
+    for (std::size_t i = 0; i < weeds.size(); ++i) {
+        const Weed& weed = weeds[i];
+        const b2Vec2 weedCenter = weed.root +
+                                  (weed.height() * 0.5f) *
+                                          b2Vec2(-std::sin(weed.angle), std::cos(weed.angle));
+        const auto toWeedLocal = [&weedCenter, angle = weed.angle](const b2Vec2& point) {
+            const b2Vec2 relative = point - weedCenter;
+            const float cosine = std::cos(angle);
+            const float sine = std::sin(angle);
+            return b2Vec2(cosine * relative.x + sine * relative.y,
+                          -sine * relative.x + cosine * relative.y);
+        };
+        const BeamSegment localWeedBeam{toWeedLocal(originalBeam.start),
+                                        toWeedLocal(originalBeam.end)};
+        float weedFraction = 0.0f;
+        if (beamEntryFraction(localWeedBeam,
+                              -kWeedHalfWidth - kBeamHalfWidth,
+                              kWeedHalfWidth + kBeamHalfWidth,
+                              -weed.height() * 0.5f - kBeamHalfWidth,
+                              weed.height() * 0.5f + kBeamHalfWidth,
+                              weedFraction) && weedFraction < closestFraction) {
+            closestFraction = weedFraction;
+            closestPlant = -1;
+            closestWeed = static_cast<int>(i);
+        }
     }
 
-    if (closestPlant >= 0 || closestIsWeed) {
+    if (closestPlant >= 0 || closestWeed >= 0) {
         beam.end = originalBeam.start + closestFraction * direction;
-        if (closestIsWeed) {
-            weedInBeam = true;
-        } else {
+        if (closestPlant >= 0) {
             plantInBeam[closestPlant] = true;
+        } else {
+            weedInBeam[closestWeed] = true;
         }
         return true;
     }
