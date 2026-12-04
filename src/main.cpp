@@ -22,6 +22,8 @@ namespace {
 constexpr int kWindowWidth = 800;
 constexpr int kWindowHeight = 600;
 constexpr float kPixelsPerMeter = 32.0f;
+constexpr float kSunScreenX = 100.0f;
+constexpr float kSunScreenY = 92.0f;
 constexpr float kStepSeconds = 1.0f / 60.0f;
 constexpr float kLensHalfWidth = 0.9f;
 constexpr float kLensHalfHeight = 0.16f;
@@ -228,7 +230,8 @@ BeamPath traceBeam(const b2World& world, const b2Vec2& pedestalTarget,
                    const Lens* lenses, int lensCount) {
     // Keep the sunlight path fixed; any lens along it can reflect the beam.
     BeamPath path;
-    b2Vec2 rayStart(0.0f, kWindowHeight / kPixelsPerMeter);
+    b2Vec2 rayStart(kSunScreenX / kPixelsPerMeter,
+                    (kWindowHeight - kSunScreenY) / kPixelsPerMeter);
     b2Vec2 rayEnd = pedestalTarget;
     const b2Fixture* ignoredFixture = nullptr;
     const b2Fixture* reflectedLenses[kLensCount]{};
@@ -288,6 +291,71 @@ void drawBody(const b2Body* body, float halfWidth, float halfHeight, float r, fl
                  kWindowHeight - position.y * kPixelsPerMeter,
                  halfWidth * 2.0f * kPixelsPerMeter,
                  halfHeight * 2.0f * kPixelsPerMeter, -body->GetAngle(), r, g, b);
+}
+
+void drawCloud(float x, float y, float scale) {
+    constexpr float cloudRed = 0.91f;
+    constexpr float cloudGreen = 0.97f;
+    constexpr float cloudBlue = 1.0f;
+    gfx::drawBox(x, y, 72.0f * scale, 22.0f * scale, 0.0f,
+                 cloudRed, cloudGreen, cloudBlue);
+    gfx::drawBox(x - 18.0f * scale, y - 5.0f * scale, 30.0f * scale, 22.0f * scale,
+                 0.0f, cloudRed, cloudGreen, cloudBlue);
+    gfx::drawBox(x + 3.0f * scale, y - 13.0f * scale, 36.0f * scale, 32.0f * scale,
+                 0.0f, cloudRed, cloudGreen, cloudBlue);
+    gfx::drawBox(x + 29.0f * scale, y - 4.0f * scale, 30.0f * scale, 20.0f * scale,
+                 0.0f, cloudRed, cloudGreen, cloudBlue);
+}
+
+// Draw a bright, blocky sun whose center is also the sunlight ray's origin.
+void drawSun() {
+    gfx::drawBox(kSunScreenX, kSunScreenY - 49.0f, 14.0f, 20.0f, 0.0f,
+                 1.0f, 0.73f, 0.18f);
+    gfx::drawBox(kSunScreenX, kSunScreenY + 49.0f, 14.0f, 20.0f, 0.0f,
+                 1.0f, 0.73f, 0.18f);
+    gfx::drawBox(kSunScreenX - 49.0f, kSunScreenY, 20.0f, 14.0f, 0.0f,
+                 1.0f, 0.73f, 0.18f);
+    gfx::drawBox(kSunScreenX + 49.0f, kSunScreenY, 20.0f, 14.0f, 0.0f,
+                 1.0f, 0.73f, 0.18f);
+    gfx::drawBox(kSunScreenX, kSunScreenY, 62.0f, 62.0f, 0.0f,
+                 0.98f, 0.66f, 0.14f);
+    gfx::drawBox(kSunScreenX, kSunScreenY, 46.0f, 46.0f, 0.0f,
+                 1.0f, 0.86f, 0.30f);
+}
+
+// Layer the sky, distant clouds, and a grassy soil floor behind the level.
+void drawGardenBackdrop() {
+    glClearColor(0.36f, 0.69f, 0.91f, 1.0f);
+    glClear(GL_COLOR_BUFFER_BIT);
+    gfx::drawBox(400.0f, 430.0f, 800.0f, 180.0f, 0.0f,
+                 0.56f, 0.80f, 0.91f);
+    drawCloud(284.0f, 125.0f, 0.92f);
+    drawCloud(470.0f, 213.0f, 1.15f);
+    drawCloud(690.0f, 111.0f, 0.95f);
+    drawCloud(660.0f, 330.0f, 0.78f);
+    drawSun();
+
+    const float groundTop = kWindowHeight - kGroundTop * kPixelsPerMeter;
+    gfx::drawBox(400.0f, (groundTop + kWindowHeight) * 0.5f,
+                 800.0f, kWindowHeight - groundTop, 0.0f,
+                 0.43f, 0.27f, 0.15f);
+    gfx::drawBox(400.0f, 583.0f, 800.0f, 28.0f, 0.0f,
+                 0.36f, 0.21f, 0.12f);
+    for (int i = 0; i < 20; ++i) {
+        const float x = 20.0f + i * 41.0f;
+        const float y = 532.0f + (i % 3) * 19.0f;
+        gfx::drawBox(x, y, 7.0f + (i % 2) * 3.0f, 3.0f, 0.0f,
+                     0.55f, 0.37f, 0.22f);
+    }
+
+    gfx::drawBox(400.0f, groundTop - 4.0f, 800.0f, 8.0f, 0.0f,
+                 0.25f, 0.58f, 0.19f);
+    for (int i = 0; i < 36; ++i) {
+        const float bladeHeight = 9.0f + (i % 3) * 3.0f;
+        gfx::drawBox(11.0f + i * 22.0f, groundTop - bladeHeight * 0.5f,
+                     4.0f, bladeHeight, 0.0f,
+                     (i % 2 == 0) ? 0.34f : 0.29f, 0.70f, 0.22f);
+    }
 }
 
 void drawBeamSegment(const BeamSegment& beam, float r, float g, float b) {
@@ -584,8 +652,7 @@ void drawPlant(const Plant& plant) {
 
 // Show the game name, core instructions, and controls before the level starts.
 void drawTitleScreen() {
-    glClearColor(0.10f, 0.18f, 0.14f, 1.0f);
-    glClear(GL_COLOR_BUFFER_BIT);
+    drawGardenBackdrop();
     gfx::drawBox(400.0f, 300.0f, 730.0f, 500.0f, 0.0f, 0.13f, 0.24f, 0.18f);
     gfx::drawText("SUNSHINE", 280.0f, 115.0f, 5.0f, 1.0f, 0.88f, 0.28f);
     gfx::drawText("A PHYSICS LIGHT-ROUTING PUZZLE", 164.0f, 190.0f, 2.0f,
@@ -796,9 +863,7 @@ int main() {
             pests.push_back(pest);
             ++pestSpawnIndex;
         };
-        for (int i = 0; i < kMaxPestCount; ++i) {
-            spawnPest();
-        }
+        spawnPest();
 
         GardenContactListener contactListener(plants, pests, lowerWall, upperWall);
         world.SetContactListener(&contactListener);
@@ -856,9 +921,7 @@ int main() {
             pests.clear();
             pestSpawnIndex = 0;
             updateWeedCollider(world, weed, maximumWeedHeight(world, weed));
-            for (int i = 0; i < kMaxPestCount; ++i) {
-                spawnPest();
-            }
+            spawnPest();
 
             pestSpawnTimer = 0.0f;
             accumulator = 0.0f;
@@ -872,9 +935,7 @@ int main() {
 
         // Keep the same final garden frame visible behind the HUD and end-state panel.
         const auto renderGame = [&]() {
-            glClearColor(0.72f, 0.84f, 0.75f, 1.0f);
-            glClear(GL_COLOR_BUFFER_BIT);
-            drawBody(ground, 12.5f, 0.25f, 0.35f, 0.48f, 0.30f);
+            drawGardenBackdrop();
             drawBody(lowerWall, kCentralWallHalfWidth, kLowerWallHeight * 0.5f,
                      0.22f, 0.25f, 0.28f);
             drawBody(upperWall, kCentralWallHalfWidth,
@@ -905,8 +966,9 @@ int main() {
                              1.0f, 0.88f, 0.18f);
                 }
                 drawBody(lens.body, kLensHalfWidth, kLensHalfHeight,
-                         lensControlled ? 1.0f : 0.25f,
-                         lensControlled ? 0.75f : 0.8f, 0.95f);
+                         lensControlled ? 0.35f : 0.12f,
+                         lensControlled ? 0.75f : 0.38f,
+                         lensControlled ? 1.0f : 0.88f);
             }
             for (const Pedestal& pedestal : pedestals) {
                 gfx::drawBox(pedestal.anchor.x * kPixelsPerMeter,
