@@ -206,9 +206,10 @@ void drawTitleScreen(float groundTop, const std::string& levelName,
     gfx::drawText("LEFT CLICK TO START", 286.0f, 485.0f, 2.0f, 1.0f, 0.88f, 0.28f);
 }
 
-void drawHud(const std::vector<Plant>& plants, int curedPlants, int pestCount, bool uvMode,
-             std::size_t levelIndex, std::size_t levelCount) {
-    gfx::drawBox(178.0f, 55.0f, 350.0f, 96.0f, 0.0f, 0.10f, 0.16f, 0.13f);
+void drawHud(const std::string& levelName, const std::vector<Plant>& plants,
+             int curedPlants, int pestCount, bool uvMode, std::size_t levelIndex,
+             std::size_t levelCount) {
+    gfx::drawBox(225.0f, 67.0f, 440.0f, 120.0f, 0.0f, 0.10f, 0.16f, 0.13f);
     const float beamRed = uvMode ? 0.70f : 1.0f;
     const float beamGreen = uvMode ? 0.78f : 0.90f;
     const float beamBlue = uvMode ? 1.0f : 0.42f;
@@ -217,15 +218,16 @@ void drawHud(const std::vector<Plant>& plants, int curedPlants, int pestCount, b
                           std::to_string(curedPlants) + "/" + std::to_string(plants.size()) +
                           "  BEAM: " + (uvMode ? "UV" : "SUN"),
                   16.0f, 18.0f, 1.8f, beamRed, beamGreen, beamBlue);
+    gfx::drawText(levelName, 16.0f, 40.0f, 1.8f, 0.88f, 0.94f, 0.84f);
     std::string healthText = "HEALTH:";
     for (std::size_t i = 0; i < plants.size(); ++i) {
         healthText += " P" + std::to_string(i + 1) + " " +
                       std::to_string(plants[i].health) + "/" +
                       std::to_string(kPlantMaxHealth);
     }
-    gfx::drawText(healthText, 16.0f, 40.0f, 1.8f, 0.88f, 0.94f, 0.84f);
+    gfx::drawText(healthText, 16.0f, 62.0f, 1.8f, 0.88f, 0.94f, 0.84f);
     gfx::drawText("PESTS: " + std::to_string(pestCount),
-                  16.0f, 62.0f, 1.8f, 0.88f, 0.94f, 0.84f);
+                  16.0f, 84.0f, 1.8f, 0.88f, 0.94f, 0.84f);
 }
 
 void drawResultOverlay(GameState state, const std::string& reason, bool canAdvance) {
@@ -288,7 +290,7 @@ void drawGardenScene(const LevelDefinition& level, const b2Body* lowerWall,
                      8.0f, 8.0f, 0.0f, 1.0f, 0.82f, 0.25f);
     }
 
-    drawHud(plants, curedPlants, static_cast<int>(pests.size()), uvMode,
+    drawHud(level.name, plants, curedPlants, static_cast<int>(pests.size()), uvMode,
             levelIndex, levelCount);
     if (state == GameState::Won || state == GameState::Lost) {
         const bool canAdvance = state == GameState::Won && levelIndex + 1 < levelCount;

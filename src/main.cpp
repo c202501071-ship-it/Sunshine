@@ -210,7 +210,7 @@ int main() {
         glfwWindowHint(GLFW_RESIZABLE, GLFW_FALSE);
         gfx::Window window({.width = kWindowWidth,
                            .height = kWindowHeight,
-                           .title = "SUNSHINE | Drag lens; A/D rotate; Space switches sunlight/UV"});
+                           .title = "SUNSHINE"});
         gfx::initDraw(kWindowWidth, kWindowHeight);
 
         const std::vector<LevelDefinition>& levels = levelDefinitions();
@@ -434,17 +434,6 @@ int main() {
                             pests, weed, beam, selectedLens, gameState, terminalReason,
                             curedPlants, uvMode, activeLevelIndex, levels.size());
         };
-        const auto updateWindowTitle = [&]() {
-            const std::string levelTitle = "SUNSHINE | " + activeLevel->name;
-            if (gameState == GameState::Won) {
-                window.setTitle(levelTitle + " | WIN");
-            } else if (gameState == GameState::Lost) {
-                window.setTitle(levelTitle + " | LOSE: " + terminalReason);
-            } else {
-                window.setTitle(levelTitle + " | Playing");
-            }
-        };
-
         while (!window.shouldClose()) {
             gfx::processInput(window);
 
@@ -462,7 +451,6 @@ int main() {
                 } else {
                     drawTitleScreen(activeLevel->groundTop, activeLevel->name,
                                     activeLevelIndex, levels.size());
-                    window.setTitle("SUNSHINE | " + activeLevel->name + " | Left click to start");
                     window.swapBuffers();
                     window.pollEvents();
                     mouseWasDown = mouseDown;
@@ -481,14 +469,13 @@ int main() {
             if (gameState == GameState::Won && nextLevelKeyDown && !nextLevelKeyWasDown &&
                 activeLevelIndex + 1 < levels.size()) {
                 loadLevel(activeLevelIndex + 1);
-                gameState = GameState::Title;
+                gameState = GameState::Playing;
                 mouseWasDown = mouseDown;
             }
             nextLevelKeyWasDown = nextLevelKeyDown;
 
             if (gameState != GameState::Playing) {
                 renderGame();
-                updateWindowTitle();
                 window.swapBuffers();
                 window.pollEvents();
                 mouseWasDown = mouseDown;
@@ -713,7 +700,6 @@ int main() {
                                          ? "CAMPAIGN COMPLETE"
                                          : "EVERY PLANT IS GROWN AND CURED";
             }
-            updateWindowTitle();
             renderGame();
 
             window.swapBuffers();

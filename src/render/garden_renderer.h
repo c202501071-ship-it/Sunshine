@@ -18,8 +18,9 @@ void drawPest(const Pest& pest);
 void drawPlant(const Plant& plant);
 void drawTitleScreen(float groundTop, const std::string& levelName,
                      std::size_t levelIndex, std::size_t levelCount);
-void drawHud(const std::vector<Plant>& plants, int curedPlants, int pestCount, bool uvMode,
-             std::size_t levelIndex, std::size_t levelCount);
+void drawHud(const std::string& levelName, const std::vector<Plant>& plants,
+             int curedPlants, int pestCount, bool uvMode, std::size_t levelIndex,
+             std::size_t levelCount);
 void drawResultOverlay(GameState state, const std::string& reason, bool canAdvance);
 void drawGardenScene(const LevelDefinition& level, const b2Body* lowerWall,
                      const b2Body* upperWall, const std::vector<Pedestal>& pedestals,
