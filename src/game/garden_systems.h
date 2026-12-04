@@ -10,6 +10,9 @@
 namespace game {
 
 void updatePestMovement(gfx::ObjectManager<Pest>& pests);
+void updatePestDirectionAtBarrierContact(
+        b2Contact* contact, gfx::ObjectManager<Pest>& pests,
+        const std::vector<const b2Body*>& pestBarriers);
 void updateCloudMovement(gfx::ObjectManager<MovingCloud>& clouds);
 void initializeWeedCollider(b2World& world, Weed& weed);
 void advanceWeeds(b2World& world, gfx::ObjectManager<Weed>& weeds,

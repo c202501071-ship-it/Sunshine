@@ -29,8 +29,17 @@ const std::vector<LevelDefinition>& levelDefinitions() {
              {{{3.2f, 4.38f}, -0.35f, 0}, {{10.4f, 12.4f}, 0.35f, 1}},
              {{6.0f, groundTop, false}, {17.5f, groundTop, true}},
              {{{25.0f, 15.5f}, sideWeedAngle}}, 0, 18.5f, 23.5f, 18.45f},
-            // The Lightwell keeps its shelf maze and faster pest pressure as Garden 3.
-            {"Garden 3 - The Lightwell", 3.75f, 11.0f, 0.5f, 7.0f, 14.2f,
+            // Sunlight crosses a moving cloud before it reaches the floor-level mirror.
+            {"Garden 3 - Passing Shadows", groundTop, 12.5f, 0.5f, 7.0f, 14.2f,
+             {{{22.5f, 11.45f}, {2.5f, 0.35f}}},
+             {{{22.8f, 9.6f}, true}, {{23.4f, 4.38f}, false}},
+             {{{22.8f, 9.6f}, 0.0f, 0}, {{23.4f, 4.38f}, -0.75f, 1}},
+             {{2.0f, groundTop, false}},
+             {{{5.2f, groundTop}, 0.0f}},
+             1, 12.0f, 18.5f, groundTop + 4.0f, false, kPestSpawnInterval, true,
+             {{{11.2f, 11.25f}, {2.0f, 0.65f}, 7.0f, 17.0f, 2.4f}}},
+            // The Lightwell keeps its shelf maze and faster pest pressure as Garden 4.
+            {"Garden 4 - The Lightwell", 3.75f, 11.0f, 0.5f, 7.0f, 14.2f,
              {{{13.55f, 10.72f}, {6.45f, 0.38f}},
               {{4.45f, 6.2f}, {3.15f, 0.35f}},
               {{22.3f, 9.92f}, {2.95f, 0.38f}, diagonalPlatformAngle}},
@@ -46,15 +55,6 @@ const std::vector<LevelDefinition>& levelDefinitions() {
               {{15.5f, 11.1f}, 0.0f},
               {{19.3f, 3.75f}, 0.0f}},
              0, 17.5f, 22.5f, 12.4f, false, 0.75f},
-            // Sunlight crosses a moving cloud before it reaches the floor-level mirror.
-            {"Garden 4 - Passing Shadows", groundTop, 12.5f, 0.5f, 7.0f, 14.2f,
-             {{{22.5f, 11.45f}, {2.5f, 0.35f}}},
-             {{{22.8f, 9.6f}, true}, {{23.4f, 4.38f}, false}},
-             {{{22.8f, 9.6f}, 0.0f, 0}, {{23.4f, 4.38f}, -0.75f, 1}},
-             {{2.0f, groundTop, false}},
-             {{{5.2f, groundTop}, 0.0f}},
-             1, 12.0f, 18.5f, groundTop + 4.0f, false, kPestSpawnInterval, true,
-             {{{11.2f, 11.25f}, {2.0f, 0.65f}, 7.0f, 17.0f, 2.4f}}},
     };
     return levels;
 }

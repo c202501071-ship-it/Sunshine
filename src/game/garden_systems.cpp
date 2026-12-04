@@ -132,6 +132,47 @@ void updatePestMovement(gfx::ObjectManager<Pest>& pests) {
     });
 }
 
+void updatePestDirectionAtBarrierContact(
+        b2Contact* contact, gfx::ObjectManager<Pest>& pests,
+        const std::vector<const b2Body*>& pestBarriers) {
+    const b2Body* bodyA = contact->GetFixtureA()->GetBody();
+    const b2Body* bodyB = contact->GetFixtureB()->GetBody();
+    const auto isBarrier = [&pestBarriers](const b2Body* body) {
+        return std::find(pestBarriers.begin(), pestBarriers.end(), body) != pestBarriers.end();
+    };
+    if (!isBarrier(bodyA) && !isBarrier(bodyB)) {
+        return;
+    }
+
+    Pest* pest = nullptr;
+    bool pestIsBodyA = false;
+    for (Pest& candidate : pests) {
+        if (candidate.body == bodyA) {
+            pest = &candidate;
+            pestIsBodyA = true;
+            break;
+        }
+        if (candidate.body == bodyB) {
+            pest = &candidate;
+            break;
+        }
+    }
+    if (!pest) {
+        return;
+    }
+
+    b2WorldManifold worldManifold;
+    contact->GetWorldManifold(&worldManifold);
+    if (std::abs(worldManifold.normal.x) < 0.5f) {
+        return;
+    }
+
+    // Orient Box2D's fixture-to-fixture normal from the barrier toward the pest.
+    const float directionAwayFromBarrier = pestIsBodyA ? -worldManifold.normal.x
+                                                        : worldManifold.normal.x;
+    pest->direction = directionAwayFromBarrier > 0.0f ? 1.0f : -1.0f;
+}
+
 void updateCloudMovement(gfx::ObjectManager<MovingCloud>& clouds) {
     // Reverse the cloud at its level-defined horizontal limits.
     clouds.updateAll([](MovingCloud& cloud) {

@@ -69,31 +69,7 @@ public:
     }
 
     void PreSolve(b2Contact* contact, const b2Manifold*) override {
-        const b2Body* bodyA = contact->GetFixtureA()->GetBody();
-        const b2Body* bodyB = contact->GetFixtureB()->GetBody();
-        if (!isBarrier(bodyA) && !isBarrier(bodyB)) {
-            return;
-        }
-
-        Pest* pest = findPest(bodyA);
-        const bool pestIsBodyA = pest != nullptr;
-        if (!pest) {
-            pest = findPest(bodyB);
-        }
-        if (!pest) {
-            return;
-        }
-
-        b2WorldManifold worldManifold;
-        contact->GetWorldManifold(&worldManifold);
-        if (std::abs(worldManifold.normal.x) < 0.5f) {
-            return;
-        }
-
-        // Turn away when a pest meets a vertical face of terrain or the weed.
-        const float directionAwayFromWall = pestIsBodyA ? -worldManifold.normal.x
-                                                         : worldManifold.normal.x;
-        pest->direction = directionAwayFromWall > 0.0f ? 1.0f : -1.0f;
+        updatePestDirectionAtBarrierContact(contact, *pests_, *pestBarriers_);
     }
 
 private:
@@ -110,10 +86,6 @@ private:
         return nullptr;
     }
 
-    bool isBarrier(const b2Body* body) const {
-        return std::find(pestBarriers_->begin(), pestBarriers_->end(), body) !=
-               pestBarriers_->end();
-    }
 
     gfx::ObjectManager<Plant>* plants_;
     gfx::ObjectManager<Pest>* pests_;
@@ -332,6 +304,8 @@ struct GardenSession {
             baseDef.angle = definition.angle;
             pedestal.base = world.CreateBody(&baseDef);
             pedestal.base->CreateFixture(&pedestalBaseShape, 0.0f);
+            // Both pedestal parts are solid obstacles that turn pests around.
+            pestBarriers.push_back(pedestal.base);
             b2BodyDef stemDef;
             stemDef.position = pedestal.anchor + direction * 0.65f * stemDirection;
             stemDef.angle = definition.angle;
@@ -341,6 +315,7 @@ struct GardenSession {
             stemFixtureDef.friction = 0.7f;
             stemFixtureDef.filter.groupIndex = -1;
             pedestal.stem->CreateFixture(&stemFixtureDef);
+            pestBarriers.push_back(pedestal.stem);
             pedestals.add(std::move(pedestal));
         }
 

@@ -71,6 +71,7 @@ if(BUILD_TESTING)
     add_executable(garden_level_test
             tests/garden_level_test.cpp
             src/game/beam.cpp
+            src/game/garden_systems.cpp
             src/game/level.cpp
     )
     target_include_directories(garden_level_test PRIVATE include src)

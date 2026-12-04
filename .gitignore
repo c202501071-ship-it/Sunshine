@@ -1,2 +1,3 @@
 .idea/
 cmake-build-*/
+/scripts/generate_audio_assets.py
