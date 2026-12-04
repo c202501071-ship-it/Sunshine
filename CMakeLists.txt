@@ -16,6 +16,9 @@ target_include_directories(box2d PUBLIC include PRIVATE src/box2d)
 add_executable(SUNSHINE
         src/main.cpp
         src/draw.cpp
+        src/game/beam.cpp
+        src/game/level.cpp
+        src/render/garden_renderer.cpp
         src/glad.c
         src/core/glfw_context.cpp
         src/core/input.cpp
