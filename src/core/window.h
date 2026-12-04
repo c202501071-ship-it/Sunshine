@@ -11,8 +11,26 @@ struct WindowConfig {
     int width = 800;
     int height = 600;
     std::string title = "OpenGL";
+    bool resizable = true;
     int glMajor = 3;
     int glMinor = 3;
+};
+
+enum class Key {
+    A,
+    D,
+    Escape,
+    Enter,
+    KeypadEnter,
+    Left,
+    Right,
+    N,
+    R,
+    Space,
+};
+
+enum class MouseButton {
+    Left,
 };
 
 class Window {
@@ -26,8 +44,8 @@ public:
     void close();
     void swapBuffers();
     void pollEvents();
-    bool isKeyPressed(int key) const;
-    bool isMouseButtonPressed(int button) const;
+    bool isKeyPressed(Key key) const;
+    bool isMouseButtonPressed(MouseButton button) const;
     void getCursorPosition(double& x, double& y) const;
     void setTitle(const std::string& title) const;
 

@@ -1,6 +1,8 @@
 cmake_minimum_required(VERSION 3.20)
 project(SUNSHINE LANGUAGES C CXX)
 
+include(CTest)
+
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
@@ -13,16 +15,35 @@ file(GLOB_RECURSE BOX2D_SOURCES CONFIGURE_DEPENDS src/box2d/*.cpp)
 add_library(box2d STATIC ${BOX2D_SOURCES})
 target_include_directories(box2d PUBLIC include PRIVATE src/box2d)
 
-add_executable(SUNSHINE
-        src/main.cpp
-        src/draw.cpp
-        src/game/beam.cpp
-        src/game/level.cpp
-        src/render/garden_renderer.cpp
-        src/glad.c
+add_library(sunshine_engine STATIC
+        src/core/application.cpp
         src/core/glfw_context.cpp
         src/core/input.cpp
+        src/core/scene_manager.cpp
         src/core/window.cpp
+        src/draw.cpp
+        src/glad.c
 )
-target_include_directories(SUNSHINE PRIVATE include src)
-target_link_libraries(SUNSHINE PRIVATE box2d glfw OpenGL::GL)
+target_include_directories(sunshine_engine PUBLIC include src)
+target_link_libraries(sunshine_engine PRIVATE glfw OpenGL::GL)
+
+add_library(sunshine_game STATIC
+        src/game/beam.cpp
+        src/game/garden_game.cpp
+        src/game/level.cpp
+        src/render/garden_renderer.cpp
+)
+target_include_directories(sunshine_game PUBLIC include src)
+target_link_libraries(sunshine_game PUBLIC sunshine_engine box2d)
+
+add_executable(SUNSHINE src/main.cpp)
+target_link_libraries(SUNSHINE PRIVATE sunshine_game)
+
+if(BUILD_TESTING)
+    add_executable(engine_lifecycle_test
+            tests/engine_lifecycle_test.cpp
+            src/core/scene_manager.cpp
+    )
+    target_include_directories(engine_lifecycle_test PRIVATE src)
+    add_test(NAME engine_lifecycle_test COMMAND engine_lifecycle_test)
+endif()
