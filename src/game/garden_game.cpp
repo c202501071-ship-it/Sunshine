@@ -48,8 +48,9 @@ class GardenContactListener final : public b2ContactListener {
 public:
     GardenContactListener(gfx::ObjectManager<Plant>& plants,
                           gfx::ObjectManager<Pest>& pests,
-                          const std::vector<const b2Body*>& pestBarriers)
-        : plants_(&plants), pests_(&pests), pestBarriers_(&pestBarriers) {}
+                          const std::vector<const b2Body*>& pestBarriers,
+                          gfx::AudioManager& audio)
+        : plants_(&plants), pests_(&pests), pestBarriers_(&pestBarriers), audio_(audio) {}
 
     void BeginContact(b2Contact* contact) override {
         const b2Body* bodyA = contact->GetFixtureA()->GetBody();
@@ -61,6 +62,7 @@ public:
                     (bodyB == plant.body && isPest(bodyA));
             if (plantAndPest && plant.health > 0) {
                 --plant.health;
+                audio_.play(gfx::SoundCue::PlantDamaged);
                 return;
             }
         }
@@ -116,15 +118,18 @@ private:
     gfx::ObjectManager<Plant>* plants_;
     gfx::ObjectManager<Pest>* pests_;
     const std::vector<const b2Body*>* pestBarriers_;
+    gfx::AudioManager& audio_;
 };
 
 // The active scene keeps this session alive with its Box2D world and entity collections.
 struct GardenSession {
-    GardenSession(gfx::Window& gameWindow, const std::vector<LevelDefinition>& levelList)
-        : window(gameWindow), levels(levelList), activeLevel(&levels.front()),
-          world(b2Vec2(0.0f, -9.81f)), contactListener(plants, pests, pestBarriers) {}
+    GardenSession(gfx::Window& gameWindow, gfx::AudioManager& gameAudio,
+                  const std::vector<LevelDefinition>& levelList)
+        : window(gameWindow), audio(gameAudio), levels(levelList), activeLevel(&levels.front()),
+          world(b2Vec2(0.0f, -9.81f)), contactListener(plants, pests, pestBarriers, audio) {}
 
     gfx::Window& window;
+    gfx::AudioManager& audio;
     const std::vector<LevelDefinition>& levels;
     std::size_t activeLevelIndex = 0;
     const LevelDefinition* activeLevel;
@@ -155,6 +160,11 @@ struct GardenSession {
     bool restartKeyWasDown = false;
     bool nextLevelKeyWasDown = false;
     bool uvMode = false;
+    float rotationCueTimer = 0.0f;
+
+    void stopProgressSounds() {
+        audio.stopLoops();
+    }
 
     void attachLensToPedestal(Lens& lens, int pedestalIndex) {
         if (pedestalIndex < 0 || static_cast<std::size_t>(pedestalIndex) >= pedestals.size()) {
@@ -391,6 +401,7 @@ struct GardenSession {
     }
 
     void startLevel(std::size_t levelIndex) {
+        stopProgressSounds();
         loadLevel(levelIndex);
         gameState = GameState::Playing;
         mouseWasDown = window.isMouseButtonPressed(gfx::MouseButton::Left);
@@ -423,6 +434,7 @@ struct GardenSession {
                 if (hitBody == pest.body) {
                     world.DestroyBody(pest.body);
                     pest.body = nullptr;
+                    audio.play(gfx::SoundCue::BugRemoved);
                     break;
                 }
             }
@@ -449,6 +461,7 @@ struct GardenSession {
         nextLevelKeyWasDown = nextLevelKeyDown;
 
         if (gameState != GameState::Playing) {
+            stopProgressSounds();
             mouseWasDown = mouseDown;
             return;
         }
@@ -482,6 +495,7 @@ struct GardenSession {
                 }
                 selectedLens = &lens;
                 if (lens.pedestalJoint) {
+                    audio.play(gfx::SoundCue::LensRemoved);
                     world.DestroyJoint(lens.pedestalJoint);
                     lens.pedestalJoint = nullptr;
                     lens.pedestalIndex = -1;
@@ -523,6 +537,7 @@ struct GardenSession {
                 releasedLens->body->SetLinearVelocity(b2Vec2_zero);
                 releasedLens->body->SetAngularVelocity(0.0f);
                 attachLensToPedestal(*releasedLens, static_cast<int>(i));
+                audio.play(gfx::SoundCue::LensPlaced);
                 break;
             }
         }
@@ -541,6 +556,17 @@ struct GardenSession {
             const float direction = static_cast<float>(rotateLeft) -
                                     static_cast<float>(rotateRight);
             selectedLens->pedestalJoint->SetMotorSpeed(direction * kLensMotorSpeed);
+            if (direction != 0.0f) {
+                rotationCueTimer -= frameTime;
+                if (rotationCueTimer <= 0.0f) {
+                    audio.play(gfx::SoundCue::LensRotated);
+                    rotationCueTimer = 0.16f;
+                }
+            } else {
+                rotationCueTimer = 0.0f;
+            }
+        } else {
+            rotationCueTimer = 0.0f;
         }
 
         updatePestMovement(pests);
@@ -570,8 +596,46 @@ struct GardenSession {
         }
 
         removePestsHitByBeam();
+        std::vector<float> previousPlantGrowth;
+        std::vector<float> previousPlantCure;
+        std::vector<float> previousWeedGrowth;
+        previousPlantGrowth.reserve(plants.size());
+        previousPlantCure.reserve(plants.size());
+        previousWeedGrowth.reserve(weeds.size());
+        for (const Plant& plant : plants) {
+            previousPlantGrowth.push_back(plant.growth);
+            previousPlantCure.push_back(plant.cure);
+        }
+        for (const Weed& weed : weeds) {
+            previousWeedGrowth.push_back(weed.growthMeters);
+        }
         advanceWeeds(world, weeds, pestBarriers, weedInBeam, uvMode, frameTime);
         advancePlants(plants, plantInBeam, uvMode, frameTime);
+
+        bool plantsGrowing = false;
+        bool plantsCuring = false;
+        bool weedsGrowing = false;
+        for (std::size_t i = 0; i < plants.size(); ++i) {
+            const Plant& plant = plants[i];
+            if (plant.growth > previousPlantGrowth[i]) {
+                plantsGrowing = true;
+                if (previousPlantGrowth[i] < 1.0f && plant.growth >= 1.0f) {
+                    audio.play(gfx::SoundCue::PlantFullyGrown);
+                }
+            }
+            if (plant.cure > previousPlantCure[i]) {
+                plantsCuring = true;
+                if (previousPlantCure[i] < 1.0f && plant.cure >= 1.0f) {
+                    audio.play(gfx::SoundCue::PlantCured);
+                }
+            }
+        }
+        for (std::size_t i = 0; i < weeds.size(); ++i) {
+            weedsGrowing = weedsGrowing || weeds[i].growthMeters > previousWeedGrowth[i];
+        }
+        audio.setLoop(gfx::SoundCue::PlantGrowing, plantsGrowing);
+        audio.setLoop(gfx::SoundCue::WeedGrowing, weedsGrowing);
+        audio.setLoop(gfx::SoundCue::PlantCuring, plantsCuring);
 
         bool plantDestroyed = false;
         bool allTargetsComplete = true;
@@ -594,6 +658,9 @@ struct GardenSession {
             terminalReason = activeLevelIndex + 1 == levels.size()
                                      ? "CAMPAIGN COMPLETE"
                                      : "EVERY PLANT IS GROWN AND CURED";
+        }
+        if (gameState != GameState::Playing) {
+            stopProgressSounds();
         }
     }
 };
@@ -631,7 +698,7 @@ int runGardenGame() {
         gfx::Window& window = application.window();
 
         const std::vector<LevelDefinition>& levels = levelDefinitions();
-        auto session = std::make_shared<GardenSession>(window, levels);
+        auto session = std::make_shared<GardenSession>(window, application.audio(), levels);
         gfx::SceneManager scenes;
         session->loadLevel(session->activeLevelIndex);
 

@@ -17,6 +17,7 @@ add_custom_target(sunshine_assets ALL
 
 find_package(glfw3 3.3 REQUIRED)
 find_package(OpenGL REQUIRED)
+find_package(Threads REQUIRED)
 
 file(GLOB_RECURSE BOX2D_SOURCES CONFIGURE_DEPENDS src/box2d/*.cpp)
 
@@ -25,15 +26,18 @@ target_include_directories(box2d PUBLIC include PRIVATE src/box2d)
 
 add_library(sunshine_engine STATIC
         src/core/application.cpp
+        src/core/audio_manager.cpp
         src/core/glfw_context.cpp
         src/core/input.cpp
         src/core/scene_manager.cpp
         src/core/window.cpp
+        src/core/miniaudio_impl.c
         src/draw.cpp
         src/glad.c
 )
 target_include_directories(sunshine_engine PUBLIC include src)
-target_link_libraries(sunshine_engine PRIVATE glfw OpenGL::GL)
+target_include_directories(sunshine_engine PRIVATE third_party/miniaudio)
+target_link_libraries(sunshine_engine PRIVATE glfw OpenGL::GL Threads::Threads ${CMAKE_DL_LIBS})
 
 add_library(sunshine_game STATIC
         src/game/beam.cpp
@@ -58,6 +62,11 @@ if(BUILD_TESTING)
     target_include_directories(engine_lifecycle_test PRIVATE src)
     add_dependencies(engine_lifecycle_test sunshine_assets)
     add_test(NAME engine_lifecycle_test COMMAND engine_lifecycle_test)
+
+    add_executable(audio_manager_test tests/audio_manager_test.cpp)
+    target_link_libraries(audio_manager_test PRIVATE sunshine_engine)
+    add_dependencies(audio_manager_test sunshine_assets)
+    add_test(NAME audio_manager_test COMMAND audio_manager_test)
 
     add_executable(garden_level_test
             tests/garden_level_test.cpp

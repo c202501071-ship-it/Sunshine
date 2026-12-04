@@ -24,6 +24,10 @@ Window& Application::window() {
     return window_;
 }
 
+AudioManager& Application::audio() {
+    return audio_;
+}
+
 void Application::run(const FrameCallback& frame) {
     double previousTime = glfwGetTime();
     while (!window_.shouldClose()) {
