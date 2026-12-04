@@ -674,12 +674,12 @@ int main() {
                 }
             }
 
-            bool gardenDestroyed = true;
+            bool plantDestroyed = false;
             bool allTargetsComplete = true;
             curedPlants = 0;
             for (const Plant& plant : plants) {
-                if (plant.health > 0) {
-                    gardenDestroyed = false;
+                if (plant.health == 0) {
+                    plantDestroyed = true;
                 }
                 const bool plantCured = plant.health > 0 &&
                                         (!plant.infected || plant.cure >= 1.0f);
@@ -691,9 +691,9 @@ int main() {
                 }
             }
 
-            if (gardenDestroyed) {
+            if (plantDestroyed) {
                 gameState = GameState::Lost;
-                terminalReason = "ALL PLANTS DESTROYED";
+                terminalReason = "A PLANT WAS DESTROYED";
             } else if (allTargetsComplete) {
                 gameState = GameState::Won;
                 terminalReason = activeLevelIndex + 1 == levels.size()
