@@ -6,6 +6,13 @@
 
 namespace {
 
+class ContactCounter final : public b2ContactListener {
+public:
+    void BeginContact(b2Contact*) override { ++beginContacts; }
+
+    int beginContacts = 0;
+};
+
 void require(bool condition, const char* message) {
     if (!condition) {
         throw std::runtime_error(message);
@@ -52,9 +59,49 @@ void testKinematicCloudBlocksOnlyWhenCrossingTheRay() {
             "The ray should continue when the cloud moves clear of its path");
 }
 
+void testPestsOnlyCollideWithGrownWeeds() {
+    b2World world(b2Vec2_zero);
+    ContactCounter contactCounter;
+    world.SetContactListener(&contactCounter);
+
+    b2BodyDef weedDefinition;
+    weedDefinition.position.Set(0.0f, game::kWeedStartingHeight * 0.5f);
+    b2Body* weedBody = world.CreateBody(&weedDefinition);
+    b2PolygonShape weedShape;
+    weedShape.SetAsBox(game::kWeedHalfWidth, game::kWeedStartingHeight * 0.5f);
+    b2FixtureDef weedFixtureDefinition;
+    weedFixtureDefinition.shape = &weedShape;
+    weedFixtureDefinition.filter = game::weedCollisionFilter(0.0f);
+    b2Fixture* weedFixture = weedBody->CreateFixture(&weedFixtureDefinition);
+
+    b2BodyDef pestDefinition;
+    pestDefinition.type = b2_dynamicBody;
+    pestDefinition.position = weedDefinition.position;
+    b2Body* pestBody = world.CreateBody(&pestDefinition);
+    b2CircleShape pestShape;
+    pestShape.m_radius = game::kPestRadius;
+    b2FixtureDef pestFixtureDefinition;
+    pestFixtureDefinition.shape = &pestShape;
+    pestFixtureDefinition.density = 1.0f;
+    pestFixtureDefinition.filter.categoryBits = game::kPestCollisionCategory;
+    pestBody->CreateFixture(&pestFixtureDefinition);
+
+    world.Step(1.0f / 60.0f, 8, 3);
+    require(contactCounter.beginContacts == 0,
+            "Pests should pass through weeds before any growth");
+
+    weedBody->DestroyFixture(weedFixture);
+    weedFixtureDefinition.filter = game::weedCollisionFilter(0.001f);
+    weedBody->CreateFixture(&weedFixtureDefinition);
+    world.Step(1.0f / 60.0f, 8, 3);
+    require(contactCounter.beginContacts > 0,
+            "Pests should collide with weeds as soon as growth begins");
+}
+
 }  // namespace
 
 int main() {
     testFourthLevelDefinition();
     testKinematicCloudBlocksOnlyWhenCrossingTheRay();
+    testPestsOnlyCollideWithGrownWeeds();
 }

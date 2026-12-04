@@ -196,7 +196,14 @@ float maximumWeedHeight(const b2World& world, const Weed& weed) {
 // Keep the weed's light-blocking collider aligned with its visible, capped height.
 void updateWeedCollider(b2World& world, Weed& weed, float maximumHeight) {
     const float height = std::min(weed.height(), maximumHeight);
-    if (weed.body && std::abs(height - weed.colliderHeight) < 0.001f) {
+    const b2Filter desiredFilter = weedCollisionFilter(weed.growthMeters);
+    bool collisionFilterChanged = false;
+    if (weed.fixture) {
+        const b2Filter currentFilter = weed.fixture->GetFilterData();
+        collisionFilterChanged = currentFilter.maskBits != desiredFilter.maskBits;
+    }
+    if (weed.body && std::abs(height - weed.colliderHeight) < 0.001f &&
+        !collisionFilterChanged) {
         return;
     }
 
@@ -214,7 +221,10 @@ void updateWeedCollider(b2World& world, Weed& weed, float maximumHeight) {
 
     b2PolygonShape shape;
     shape.SetAsBox(kWeedHalfWidth, height * 0.5f);
-    weed.fixture = weed.body->CreateFixture(&shape, 0.0f);
+    b2FixtureDef fixtureDef;
+    fixtureDef.shape = &shape;
+    fixtureDef.filter = desiredFilter;
+    weed.fixture = weed.body->CreateFixture(&fixtureDef);
     weed.colliderHeight = height;
 }
 
@@ -315,6 +325,7 @@ int runGardenGame() {
             b2FixtureDef fixtureDef;
             fixtureDef.shape = &shape;
             fixtureDef.density = 1.0f;
+            fixtureDef.filter.categoryBits = kPestCollisionCategory;
             fixtureDef.filter.groupIndex = -2;
             pest.body->CreateFixture(&fixtureDef);
             pests.add(std::move(pest));

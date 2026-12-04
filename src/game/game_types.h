@@ -25,10 +25,19 @@ inline constexpr float kBeamHalfWidth = 0.05f;
 inline constexpr int kPlantMaxHealth = 3;
 inline constexpr float kPestSpeed = 0.6f;
 inline constexpr float kPestRadius = 0.18f;
+inline constexpr uint16 kPestCollisionCategory = 0x0002;
 inline constexpr int kMaxPestCount = 5;
 inline constexpr float kPestSpawnInterval = 1.5f;
 inline constexpr float kWeedHalfWidth = 0.25f;
 inline constexpr float kWeedStartingHeight = 0.45f;
+
+inline b2Filter weedCollisionFilter(float growthMeters) {
+    b2Filter filter;
+    if (growthMeters <= 0.0f) {
+        filter.maskBits = static_cast<uint16>(filter.maskBits & ~kPestCollisionCategory);
+    }
+    return filter;
+}
 
 struct BeamSegment {
     b2Vec2 start;
