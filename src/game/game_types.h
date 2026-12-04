@@ -88,6 +88,14 @@ struct Pest {
     float direction = 1.0f;
 };
 
+struct MovingCloud {
+    b2Body* body = nullptr;
+    b2Vec2 halfSize = b2Vec2_zero;
+    float minCenterX = 0.0f;
+    float maxCenterX = 0.0f;
+    float speed = 0.0f;
+};
+
 enum class GameState {
     Title,
     Playing,

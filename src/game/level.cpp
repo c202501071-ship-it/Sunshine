@@ -46,6 +46,15 @@ const std::vector<LevelDefinition>& levelDefinitions() {
               {{15.5f, 11.1f}, 0.0f},
               {{19.3f, 3.75f}, 0.0f}},
              0, 17.5f, 22.5f, 12.4f, false, 0.75f},
+            // Sunlight crosses a moving cloud before it reaches the floor-level mirror.
+            {"Garden 4 - Passing Shadows", groundTop, 12.5f, 0.5f, 7.0f, 14.2f,
+             {{{22.5f, 11.45f}, {2.5f, 0.35f}}},
+             {{{22.8f, 9.6f}, true}, {{23.4f, 4.38f}, false}},
+             {{{22.8f, 9.6f}, 0.0f, 0}, {{23.4f, 4.38f}, -0.75f, 1}},
+             {{2.0f, groundTop, false}},
+             {{{5.2f, groundTop}, 0.0f}},
+             1, 12.0f, 18.5f, groundTop + 4.0f, false, kPestSpawnInterval, true,
+             {{{11.2f, 11.25f}, {2.0f, 0.65f}, 7.0f, 17.0f, 2.4f}}},
     };
     return levels;
 }

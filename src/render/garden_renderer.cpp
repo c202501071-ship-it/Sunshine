@@ -124,6 +124,25 @@ void drawPest(const Pest& pest) {
     gfx::drawBox(x, y - 5.0f, 18.0f, 4.0f, 0.0f, 0.22f, 0.12f, 0.10f);
 }
 
+void drawMovingCloud(const MovingCloud& cloud) {
+    const b2Vec2 position = cloud.body->GetPosition();
+    const float x = position.x * kPixelsPerMeter;
+    const float y = kWindowHeight - position.y * kPixelsPerMeter;
+    const float width = cloud.halfSize.x * 2.0f * kPixelsPerMeter;
+    const float height = cloud.halfSize.y * 2.0f * kPixelsPerMeter;
+    constexpr float red = 0.77f;
+    constexpr float green = 0.92f;
+    constexpr float blue = 0.97f;
+
+    gfx::drawBox(x, y, width * 0.88f, height * 0.58f, 0.0f, red, green, blue);
+    gfx::drawBox(x - width * 0.23f, y - height * 0.08f, width * 0.46f,
+                 height * 0.72f, 0.0f, red, green, blue);
+    gfx::drawBox(x + width * 0.08f, y - height * 0.10f, width * 0.44f,
+                 height * 0.80f, 0.0f, red, green, blue);
+    gfx::drawBox(x + width * 0.32f, y - height * 0.04f, width * 0.32f,
+                 height * 0.60f, 0.0f, red, green, blue);
+}
+
 void drawPlant(const Plant& plant) {
     if (plant.health == 0) {
         return;
@@ -254,6 +273,7 @@ void drawGardenScene(const LevelDefinition& level, const b2Body* lowerWall,
                      const gfx::ObjectManager<Plant>& plants,
                      const gfx::ObjectManager<Pest>& pests,
                      const gfx::ObjectManager<Weed>& weeds,
+                     const gfx::ObjectManager<MovingCloud>& clouds,
                      const BeamPath& beam,
                      const Lens* selectedLens, GameState state,
                      const std::string& terminalReason, int curedPlants, bool uvMode,
@@ -279,6 +299,9 @@ void drawGardenScene(const LevelDefinition& level, const b2Body* lowerWall,
     const float beamGreen = uvMode ? 0.32f : 0.88f;
     for (const BeamSegment& segment : beam.segments) {
         drawBeamSegment(segment, beamRed, beamGreen, 1.0f);
+    }
+    for (const MovingCloud& cloud : clouds) {
+        drawMovingCloud(cloud);
     }
     for (const Weed& weed : weeds) {
         drawWeed(weed);

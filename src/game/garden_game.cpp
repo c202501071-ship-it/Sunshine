@@ -245,6 +245,7 @@ int runGardenGame() {
         gfx::ObjectManager<Plant> plants;
         gfx::ObjectManager<Pest> pests;
         gfx::ObjectManager<Weed> weeds;
+        gfx::ObjectManager<MovingCloud> clouds;
         Lens* selectedLens = nullptr;
         Lens* draggedLens = nullptr;
         GardenContactListener contactListener(plants, pests, pestBarriers);
@@ -341,6 +342,7 @@ int runGardenGame() {
             plants.clear();
             pests.clear();
             weeds.clear();
+            clouds.clear();
             pestSpawnIndex = 0;
 
             // Build the floor and split wall from this level's geometry data.
@@ -385,6 +387,29 @@ int runGardenGame() {
                 terrainBody->CreateFixture(&terrainShape, 0.0f);
                 terrainBodies.push_back(terrainBody);
                 pestBarriers.push_back(terrainBody);
+            }
+
+            // The moving cloud is a kinematic ray obstacle, not a physical barrier to pests.
+            for (const CloudDefinition& definition : activeLevel->clouds) {
+                MovingCloud cloud;
+                cloud.halfSize = definition.halfSize;
+                cloud.minCenterX = definition.minCenterX;
+                cloud.maxCenterX = definition.maxCenterX;
+                cloud.speed = definition.speed;
+
+                b2BodyDef cloudDef;
+                cloudDef.type = b2_kinematicBody;
+                cloudDef.position = definition.center;
+                cloudDef.linearVelocity.Set(cloud.speed, 0.0f);
+                cloud.body = world.CreateBody(&cloudDef);
+
+                b2PolygonShape cloudShape;
+                cloudShape.SetAsBox(cloud.halfSize.x, cloud.halfSize.y);
+                b2FixtureDef cloudFixture;
+                cloudFixture.shape = &cloudShape;
+                cloudFixture.filter.maskBits = 0;
+                cloud.body->CreateFixture(&cloudFixture);
+                clouds.add(std::move(cloud));
             }
 
             // Construct each stand with its level-specific orientation and anchor.
@@ -484,8 +509,8 @@ int runGardenGame() {
 
         const auto renderGame = [&]() {
             drawGardenScene(*activeLevel, lowerWall, upperWall, terrainBodies, pedestals,
-                            lenses, plants,
-                            pests, weeds, beam, selectedLens, gameState, terminalReason,
+                            lenses, plants, pests, weeds, clouds, beam, selectedLens,
+                            gameState, terminalReason,
                             curedPlants, uvMode, activeLevelIndex, levels.size());
         };
         gfx::SceneManager scenes;
@@ -668,6 +693,21 @@ int runGardenGame() {
                 const float verticalSpeed = pest.body->GetLinearVelocity().y;
                 pest.body->SetLinearVelocity(
                         b2Vec2(kPestSpeed * pest.direction, verticalSpeed));
+            }
+
+            // Reverse the cloud at its level-defined horizontal limits.
+            for (MovingCloud& cloud : clouds) {
+                const b2Vec2 position = cloud.body->GetPosition();
+                const b2Vec2 velocity = cloud.body->GetLinearVelocity();
+                const bool hitLeftLimit = position.x <= cloud.minCenterX && velocity.x < 0.0f;
+                const bool hitRightLimit = position.x >= cloud.maxCenterX && velocity.x > 0.0f;
+                if (hitLeftLimit || hitRightLimit) {
+                    b2Vec2 clampedPosition = position;
+                    clampedPosition.x = hitLeftLimit ? cloud.minCenterX : cloud.maxCenterX;
+                    cloud.body->SetTransform(clampedPosition, cloud.body->GetAngle());
+                    cloud.body->SetLinearVelocity(
+                            b2Vec2(hitLeftLimit ? cloud.speed : -cloud.speed, 0.0f));
+                }
             }
 
             accumulator += frameTime;

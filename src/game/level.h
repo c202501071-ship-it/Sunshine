@@ -38,6 +38,14 @@ struct WeedDefinition {
     float angle;
 };
 
+struct CloudDefinition {
+    b2Vec2 center;
+    b2Vec2 halfSize;
+    float minCenterX;
+    float maxCenterX;
+    float speed;
+};
+
 struct LevelDefinition {
     std::string name;
     float groundTop;
@@ -57,6 +65,7 @@ struct LevelDefinition {
     bool hasCentralWall = true;
     float pestSpawnInterval = kPestSpawnInterval;
     bool hasPests = true;
+    std::vector<CloudDefinition> clouds;
 };
 
 const std::vector<LevelDefinition>& levelDefinitions();

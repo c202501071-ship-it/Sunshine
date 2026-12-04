@@ -46,4 +46,13 @@ if(BUILD_TESTING)
     )
     target_include_directories(engine_lifecycle_test PRIVATE src)
     add_test(NAME engine_lifecycle_test COMMAND engine_lifecycle_test)
+
+    add_executable(garden_level_test
+            tests/garden_level_test.cpp
+            src/game/beam.cpp
+            src/game/level.cpp
+    )
+    target_include_directories(garden_level_test PRIVATE include src)
+    target_link_libraries(garden_level_test PRIVATE box2d)
+    add_test(NAME garden_level_test COMMAND garden_level_test)
 endif()

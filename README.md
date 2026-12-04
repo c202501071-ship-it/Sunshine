@@ -52,3 +52,7 @@ The engine/game boundary is an ongoing foundation, not a claim that every guidel
 - Level definitions and runtime entities are composed from focused data types; game-specific behavior is kept out of the reusable engine target.
 
 GLFW/OpenGL provide low-level windowing and graphics services; Box2D provides the physics solver. The project-owned engine layer supplies the application lifecycle, typed input/window wrapper, and drawing API, while SUNSHINE supplies the puzzle rules and content.
+
+## Sustainable Development Goal connection
+
+SUNSHINE connects to **United Nations Sustainable Development Goal 15: Life on Land**. Its puzzles ask players to protect plant life, restore an infected plant, and manage hazards that threaten a garden. This is a fictional, educational theme rather than a claim that playing the game directly produces real-world conservation outcomes.
