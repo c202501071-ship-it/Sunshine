@@ -75,7 +75,7 @@ bool beamEntryFraction(const BeamSegment& beam, float minX, float maxX,
 }  // namespace
 
 BeamPath traceBeam(const b2World& world, const b2Vec2& target,
-                   const std::vector<Lens>& lenses) {
+                   const gfx::ObjectManager<Lens>& lenses) {
     // Keep sunlight fixed on the first target; any lens along the path can reflect it.
     BeamPath path;
     b2Vec2 rayStart(kSunScreenX / kPixelsPerMeter,
@@ -121,8 +121,8 @@ BeamPath traceBeam(const b2World& world, const b2Vec2& target,
     return path;
 }
 
-bool clipBeamAtObstacles(BeamSegment& beam, const std::vector<Plant>& plants,
-                         const std::vector<Weed>& weeds,
+bool clipBeamAtObstacles(BeamSegment& beam, const gfx::ObjectManager<Plant>& plants,
+                         const gfx::ObjectManager<Weed>& weeds,
                          std::vector<unsigned char>& plantInBeam,
                          std::vector<unsigned char>& weedInBeam) {
     const BeamSegment originalBeam = beam;

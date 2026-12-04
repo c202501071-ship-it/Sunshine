@@ -1,7 +1,5 @@
 #include "garden_renderer.h"
 
-#include <glad/glad.h>
-
 #include <algorithm>
 #include <cmath>
 
@@ -51,8 +49,7 @@ void drawBody(const b2Body* body, float halfWidth, float halfHeight,
 }
 
 void drawGardenBackdrop(float groundTopMeters) {
-    glClearColor(0.36f, 0.69f, 0.91f, 1.0f);
-    glClear(GL_COLOR_BUFFER_BIT);
+    gfx::clear(0.36f, 0.69f, 0.91f);
     gfx::drawBox(400.0f, 430.0f, 800.0f, 180.0f, 0.0f,
                  0.56f, 0.80f, 0.91f);
     drawCloud(284.0f, 125.0f, 0.92f);
@@ -214,7 +211,7 @@ void drawTitleScreen(float groundTop, const std::string& levelName,
     gfx::drawText("START GAME", 340.0f, 503.0f, 2.0f, 1.0f, 0.88f, 0.28f);
 }
 
-void drawHud(const std::string& levelName, const std::vector<Plant>& plants,
+void drawHud(const std::string& levelName, const gfx::ObjectManager<Plant>& plants,
              int curedPlants, int pestCount, bool uvMode, std::size_t levelIndex,
              std::size_t levelCount) {
     gfx::drawBox(225.0f, 67.0f, 440.0f, 120.0f, 0.0f, 0.10f, 0.16f, 0.13f);
@@ -252,9 +249,11 @@ void drawResultOverlay(GameState state, const std::string& reason, bool canAdvan
 
 void drawGardenScene(const LevelDefinition& level, const b2Body* lowerWall,
                      const b2Body* upperWall, const std::vector<b2Body*>& terrainBodies,
-                     const std::vector<Pedestal>& pedestals,
-                     const std::vector<Lens>& lenses, const std::vector<Plant>& plants,
-                     const std::vector<Pest>& pests, const std::vector<Weed>& weeds,
+                     const gfx::ObjectManager<Pedestal>& pedestals,
+                     const gfx::ObjectManager<Lens>& lenses,
+                     const gfx::ObjectManager<Plant>& plants,
+                     const gfx::ObjectManager<Pest>& pests,
+                     const gfx::ObjectManager<Weed>& weeds,
                      const BeamPath& beam,
                      const Lens* selectedLens, GameState state,
                      const std::string& terminalReason, int curedPlants, bool uvMode,

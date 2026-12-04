@@ -187,6 +187,11 @@ void shutdownDraw() {
     gRenderer = BoxRenderer{};
 }
 
+void clear(float red, float green, float blue) {
+    glClearColor(red, green, blue, 1.0f);
+    glClear(GL_COLOR_BUFFER_BIT);
+}
+
 void drawBox(float x, float y, float width, float height, float angleRadians, float r, float g,
              float b) {
     glUseProgram(gRenderer.program);
