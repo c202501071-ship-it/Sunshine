@@ -16,6 +16,9 @@ enum class SoundCue : std::size_t {
     PlantCuring,
     PlantCured,
     PlantFullyGrown,
+    UiButton,
+    GameWon,
+    GameLost,
     Count,
 };
 

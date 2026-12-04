@@ -4,6 +4,7 @@
 #include <functional>
 #include <vector>
 
+#include "core/audio_manager.h"
 #include "core/scene.h"
 #include "core/window.h"
 #include "game/level.h"
@@ -14,7 +15,8 @@ class TitleScene final : public gfx::Scene {
 public:
     using StartGame = std::function<void(std::size_t)>;
 
-    TitleScene(gfx::Window& window, const std::vector<LevelDefinition>& levels,
+    TitleScene(gfx::Window& window, gfx::AudioManager& audio,
+               const std::vector<LevelDefinition>& levels,
                std::size_t selectedLevel, StartGame startGame);
 
     void update(float deltaTime) override;
@@ -22,6 +24,7 @@ public:
 
 private:
     gfx::Window& window_;
+    gfx::AudioManager& audio_;
     const std::vector<LevelDefinition>& levels_;
     std::size_t selectedLevel_;
     StartGame startGame_;

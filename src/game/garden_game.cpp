@@ -448,6 +448,7 @@ struct GardenSession {
         const bool nextLevelKeyDown = window.isKeyPressed(gfx::Key::N);
 
         if (restartKeyDown && !restartKeyWasDown) {
+            audio.play(gfx::SoundCue::UiButton);
             startLevel(activeLevelIndex);
             mouseWasDown = mouseDown;
         }
@@ -455,6 +456,7 @@ struct GardenSession {
 
         if (gameState == GameState::Won && nextLevelKeyDown && !nextLevelKeyWasDown &&
             activeLevelIndex + 1 < levels.size()) {
+            audio.play(gfx::SoundCue::UiButton);
             startLevel(activeLevelIndex + 1);
             mouseWasDown = mouseDown;
         }
@@ -653,11 +655,13 @@ struct GardenSession {
         if (plantDestroyed) {
             gameState = GameState::Lost;
             terminalReason = "A PLANT WAS DESTROYED";
+            audio.play(gfx::SoundCue::GameLost);
         } else if (allTargetsComplete) {
             gameState = GameState::Won;
             terminalReason = activeLevelIndex + 1 == levels.size()
                                      ? "CAMPAIGN COMPLETE"
                                      : "EVERY PLANT IS GROWN AND CURED";
+            audio.play(gfx::SoundCue::GameWon);
         }
         if (gameState != GameState::Playing) {
             stopProgressSounds();
@@ -707,7 +711,8 @@ int runGardenGame() {
             scenes.requestSceneChange(std::make_unique<GardenScene>(session));
         };
         scenes.setInitialScene(
-                std::make_unique<TitleScene>(window, levels, session->activeLevelIndex,
+                std::make_unique<TitleScene>(window, application.audio(), levels,
+                                             session->activeLevelIndex,
                                              startGarden));
         application.run([&](gfx::Window&, float frameTime) {
             scenes.update(frameTime);

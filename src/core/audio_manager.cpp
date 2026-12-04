@@ -28,6 +28,9 @@ constexpr std::array<CueDefinition, kCueCount> kCues{{
         {"assets/audio/plant_curing.wav", true, 0.2f},
         {"assets/audio/plant_cured.wav", false, 0.75f},
         {"assets/audio/plant_fully_grown.wav", false, 0.75f},
+        {"assets/audio/ui_button.wav", false, 0.55f},
+        {"assets/audio/game_won.wav", false, 0.8f},
+        {"assets/audio/game_lost.wav", false, 0.75f},
 }};
 
 }  // namespace

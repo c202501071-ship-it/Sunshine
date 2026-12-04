@@ -6,9 +6,10 @@
 
 namespace game {
 
-TitleScene::TitleScene(gfx::Window& window, const std::vector<LevelDefinition>& levels,
+TitleScene::TitleScene(gfx::Window& window, gfx::AudioManager& audio,
+                       const std::vector<LevelDefinition>& levels,
                        std::size_t selectedLevel, StartGame startGame)
-    : window_(window), levels_(levels), selectedLevel_(selectedLevel),
+    : window_(window), audio_(audio), levels_(levels), selectedLevel_(selectedLevel),
       startGame_(std::move(startGame)) {}
 
 void TitleScene::update(float) {
@@ -32,8 +33,10 @@ void TitleScene::update(float) {
     // Keep title navigation local to the title scene; level physics is built on start.
     if ((previousKeyDown && !previousKeyWasDown_) || clickedPrevious) {
         selectedLevel_ = (selectedLevel_ + levels_.size() - 1) % levels_.size();
+        audio_.play(gfx::SoundCue::UiButton);
     } else if ((nextKeyDown && !nextKeyWasDown_) || clickedNext) {
         selectedLevel_ = (selectedLevel_ + 1) % levels_.size();
+        audio_.play(gfx::SoundCue::UiButton);
     }
 
     const bool startRequested = (startKeyDown && !startKeyWasDown_) || clickedStart;
@@ -42,6 +45,7 @@ void TitleScene::update(float) {
     startKeyWasDown_ = startKeyDown;
     mouseWasDown_ = mouseDown;
     if (startRequested) {
+        audio_.play(gfx::SoundCue::UiButton);
         startGame_(selectedLevel_);
     }
 }
