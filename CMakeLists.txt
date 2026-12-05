@@ -36,7 +36,7 @@ add_library(sunshine_engine STATIC
         src/glad.c
 )
 target_include_directories(sunshine_engine PUBLIC include src)
-target_include_directories(sunshine_engine PRIVATE third_party/miniaudio)
+target_include_directories(sunshine_engine PRIVATE src/miniaudio)
 target_link_libraries(sunshine_engine PRIVATE glfw OpenGL::GL Threads::Threads ${CMAKE_DL_LIBS})
 
 add_library(sunshine_game STATIC

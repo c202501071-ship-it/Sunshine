@@ -44,7 +44,7 @@ SUNSHINE (src/main.cpp)
 | Assets | Engine text-asset loading and caching for external GLSL shaders; garden art and bitmap font remain procedural, with no unused image-texture loader. |
 | Audio | Engine-owned `miniaudio` playback for original WAV cues covering pest removal, lens interactions, plant/weed progress, and completion. |
 
-The engine/game boundary separates reusable runtime services from garden rules and content. Asset management covers shader text and audio files; image and font files are unnecessary for the procedural art. `miniaudio` 0.11.23 is vendored under `third_party/miniaudio` under its MIT license. Audio-device and individual file failures are non-fatal. The original, synthesized WAV cues can be regenerated with `python3 scripts/generate_audio_assets.py`.
+The engine/game boundary separates reusable runtime services from garden rules and content. Asset management covers shader text and audio files; image and font files are unnecessary for the procedural art. `miniaudio` 0.11.23 is vendored under `src/miniaudio` with its license. Audio-device and individual file failures are non-fatal. The original, synthesized WAV cues can be regenerated with `python3 scripts/generate_audio_assets.py`.
 
 ## OOP examples
 
